@@ -117,7 +117,8 @@ const DEV_FILES = {
   placeinfo: 'assets/placeinfo.json',
   busfeed: 'assets/busfeed.json',
   amapkey: 'assets/amapkey.json',
-  feedback: 'assets/feedback.json'
+  feedback: 'assets/feedback.json',
+  gateaccess: 'assets/gateaccess.json'
 };
 
 /* ---------- 用户建议：主页面提交，dev.html 汇总查看 ---------- */

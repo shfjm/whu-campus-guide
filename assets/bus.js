@@ -38,9 +38,11 @@ const Bus = (() => {
   /* ---------- 路段几何（只用内置校内路网；高德接口仅保留在开发者面板） ---------- */
   const pathCache = new Map();
   function fallbackPath(a, b, avoidSteps) {
-    const k = (avoidSteps ? 'w' : 'b') + ':' + a.lat.toFixed(5) + ',' + a.lng.toFixed(5) + '>' + b.lat.toFixed(5) + ',' + b.lng.toFixed(5);
+    const blockedGates = PLACES.filter(p => p.gate && p.gate.student === false);
+    const k = (avoidSteps ? 'w' : 'b') + ':' + a.lat.toFixed(5) + ',' + a.lng.toFixed(5) + '>' + b.lat.toFixed(5) + ',' + b.lng.toFixed(5)
+      + ':' + blockedGates.map(p => p.id).join(',');
     if (pathCache.has(k)) return pathCache.get(k);
-    const r = PathNet.route(a, b, { avoidSteps, avoidOff: false });
+    const r = PathNet.route(a, b, { avoidSteps, avoidOff: false, blockedGates });
     const out = r && r.ok
       ? { geometry: r.geometry, meters: r.meters, minutes: r.minutes }
       : { geometry: [{ lat: a.lat, lng: a.lng }, { lat: b.lat, lng: b.lng }], meters: Engine.haversine(a, b), minutes: Engine.haversine(a, b) / MAP.walkSpeed };
@@ -164,8 +166,8 @@ const Bus = (() => {
     let best = null;
     cands.slice(0, 8).forEach(c => {
       const f = c.legs[0], l = c.legs[c.legs.length - 1];
-      const w1 = PathNet.route(start, f.L.stopList[f.i], { avoidSteps: true, avoidOff: false });
-      const w2 = PathNet.route(l.L.stopList[l.j], end, { avoidSteps: true, avoidOff: false });
+      const w1 = PathNet.route(start, f.L.stopList[f.i], { avoidSteps: true, avoidOff: false, blockedGates: PLACES.filter(p => p.gate && p.gate.student === false) });
+      const w2 = PathNet.route(l.L.stopList[l.j], end, { avoidSteps: true, avoidOff: false, blockedGates: PLACES.filter(p => p.gate && p.gate.student === false) });
       const m1 = w1 && w1.ok ? w1.meters : c.d1;
       const m2 = w2 && w2.ok ? w2.meters : c.d2;
       const rideMin = c.legs.reduce((s, g) => s + g.wait + estRideMinutes(g.rd.meters, g.rd.hops), 0);
@@ -294,7 +296,7 @@ const Bus = (() => {
     steps.push({ text: `到达${end.name}`, dist: 0, notes: [] });
 
     const warnings = [];
-    const walkOnly = PathNet.route(start, end, { avoidSteps: false, avoidOff: true });
+    const walkOnly = PathNet.route(start, end, { avoidSteps: false, avoidOff: true, blockedGates: PLACES.filter(p => p.gate && p.gate.student === false) });
     if (walkOnly && walkOnly.ok && walkOnly.minutes < minutes) {
       warnings.push({ level: 'info', text: `直达步行约 ${Math.round(walkOnly.minutes)} 分钟，比坐车更快` });
     }

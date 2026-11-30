@@ -192,7 +192,7 @@ const Engine = (() => {
         nodeId,
         name: g.place.full || g.place.name,
         kind: g.tunnel ? 'tunnel' : 'gate',
-        from: g.from, to: g.to, card: !!g.card, note: g.note || '',
+        from: g.from, to: g.to, card: !!g.card, student: g.student !== false, note: g.note || '',
         arrival: fmtMin(arrival),
         closed: !inWindow(((arrival % 1440) + 1440) % 1440, g.from, g.to)
       });
@@ -263,7 +263,8 @@ const Engine = (() => {
     const departMin = options.departMin != null ? options.departMin : nowMinutes();
     const opts = { strict: options.strict !== false, accessible: !!options.accessible };
 
-    let banned = new Set();
+    const studentBlocked = new Set(PLACES.filter(p => p.gate && p.gate.student === false).map(p => p.node));
+    let banned = new Set(studentBlocked);
     let body = solve(startPlace.node, endPlace.node, opts, banned);
     const reroutedFrom = [];
 
@@ -275,7 +276,7 @@ const Engine = (() => {
       closed.forEach(g => banned.add(g.nodeId));
       const retry = solve(startPlace.node, endPlace.node, opts, banned);
       if (!retry) {
-        body = solve(startPlace.node, endPlace.node, opts, new Set());
+        body = solve(startPlace.node, endPlace.node, opts, new Set(studentBlocked));
         break;
       }
       closed.forEach(g => reroutedFrom.push(g.name));
@@ -283,7 +284,7 @@ const Engine = (() => {
     }
 
     if (!body) {
-      const anyBody = solve(startPlace.node, endPlace.node, { strict: false, accessible: opts.accessible }, new Set());
+      const anyBody = solve(startPlace.node, endPlace.node, { strict: false, accessible: opts.accessible }, studentBlocked);
       if (!anyBody) return { ok: false, reason: '校内路网暂未连通该地点' };
       const s2 = score(anyBody, departMin);
       s2.gates = s2.gates.filter(g => g.nodeId !== startPlace.node);

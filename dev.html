@@ -68,6 +68,17 @@
     line-height: 1; border: 0; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff;
     font-size: 12px; cursor: pointer;
   }
+  .gate-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 12px; align-items: center;
+    padding: 10px 0; border-bottom: 1px solid var(--line);
+  }
+  .gate-row:last-child { border-bottom: 0; }
+  .gate-name { font-size: 13px; font-weight: 600; color: #2b3a31; }
+  .gate-row select {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+    background: #fff; color: var(--green-700); font: inherit; font-size: 12.5px;
+  }
+  .gate-row.blocked select { color: #a13f35; border-color: #dcbab4; background: #fff8f7; }
   details { margin-top: 12px; }
   summary { font-size: 12px; color: var(--muted); cursor: pointer; }
   details textarea { margin-top: 8px; }
@@ -76,7 +87,7 @@
 <body>
 <header>
   <h1>珞珈导航 · 开发者工具</h1>
-  <p>仅本地使用 · 双击本文件打开（file://），本地服务已屏蔽 /dev.html</p>
+  <p id="devVersion">仅本地使用 · 双击本文件打开（file://），本地服务已屏蔽 /dev.html</p>
 </header>
 
 <main>
@@ -149,7 +160,19 @@
   </section>
 
   <section>
-    <h2>4. 实时巴士 busfeed.json</h2>
+    <h2>4. 门禁学生通行</h2>
+    <p class="hint">逐个设置学生能否通过。允许表示按开放时间和刷卡规则通行；禁止表示学生不可通行。保存到 <code>assets/gateaccess.json</code> 后，主页面刷新生效。</p>
+    <div id="gateRows"></div>
+    <div class="row">
+      <button class="primary" id="btnSaveGates">保存到 assets/</button>
+      <button id="btnDownGates">下载 gateaccess.json</button>
+      <button id="btnGateReload">从服务读取</button>
+    </div>
+    <div class="out" id="gateOut">尚未操作</div>
+  </section>
+
+  <section>
+    <h2>5. 实时巴士 busfeed.json</h2>
     <p class="hint">主界面每 20 秒重读该文件。经纬度填 WGS-84；<code>next</code> 为下一站站名；不填 <code>eta</code> 时按车辆到下一站的直线距离估算分钟数。</p>
     <textarea id="busText" rows="12"></textarea>
     <div class="row">
@@ -162,7 +185,7 @@
   </section>
 
   <section>
-    <h2>5. 用户建议</h2>
+    <h2>6. 用户建议</h2>
     <p class="hint">主页面「建议」按钮提交的内容会汇总在这里，保存在 <code>assets/feedback.json</code>；点删除会同步写回文件。</p>
     <div class="row">
       <button id="btnFbReload">刷新列表</button>
@@ -174,10 +197,10 @@
   </section>
 
   <section>
-    <h2>6. 说明</h2>
+    <h2>7. 说明</h2>
     <p class="hint">
       1) 本页不通过本地服务打开：服务端对 <code>/dev.html</code> 直接返回 404。<br>
-      2) 打开本页时会自动读取 assets 里已有内容；保存后写入 <code>assets/placeinfo.json</code>、<code>assets/busfeed.json</code>、<code>assets/amapkey.json</code>，主页面刷新即可看到。改乱了可点「从服务读取」还原。<br>
+      2) 打开本页时会自动读取 assets 里已有内容；保存后写入 <code>assets/placeinfo.json</code>、<code>assets/busfeed.json</code>、<code>assets/gateaccess.json</code>、<code>assets/amapkey.json</code>，主页面刷新即可看到。改乱了可点「从服务读取」还原。<br>
       3) 没开本地服务时，可用「下载」按钮自行替换 assets 目录下的同名文件。<br>
       4) 图片会压缩成内嵌 data URL 一起写进 placeinfo.json，文件会变大，建议每个地点 1～3 张、单张原图不超过 2MB。<br>
       5) 校园小贴士暂留白，后续可在此处扩展由开发者填写的内容。
@@ -190,6 +213,9 @@
 (function () {
   const $ = s => document.querySelector(s);
   const KEY_STORE = 'navAmapDevKey';
+  if (typeof APP_VERSION !== 'undefined') {
+    $('#devVersion').textContent = 'v' + APP_VERSION + ' · 仅本地使用 · 双击本文件打开（file://），本地服务已屏蔽 /dev.html';
+  }
 
   function api() { return $('#apiBase').value.trim().replace(/\/+$/, ''); }
 
@@ -368,6 +394,56 @@
   let editingKey = '';
   let curImages = [];
   const KNOWN = (typeof PLACES !== 'undefined' && Array.isArray(PLACES)) ? PLACES : [];
+
+  /* ---------- 门禁：学生是否允许通行 ---------- */
+  let gateData = {};
+  const GATES = KNOWN.filter(p => p.gate);
+
+  function renderGateAccess() {
+    const box = $('#gateRows');
+    box.innerHTML = '';
+    GATES.forEach(p => {
+      const row = document.createElement('div');
+      row.className = 'gate-row' + (gateData[p.id] === false ? ' blocked' : '');
+      const info = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'gate-name';
+      name.textContent = p.full || p.name;
+      const meta = document.createElement('div');
+      meta.className = 'kv';
+      meta.textContent = '开放 ' + p.gate.from + '–' + p.gate.to + (p.gate.card ? ' · 需刷校园卡' : '');
+      info.appendChild(name);
+      info.appendChild(meta);
+      const select = document.createElement('select');
+      select.appendChild(new Option('学生允许通行', '1'));
+      select.appendChild(new Option('学生禁止通行', '0'));
+      select.value = gateData[p.id] === false ? '0' : '1';
+      select.onchange = () => {
+        gateData[p.id] = select.value === '1';
+        row.classList.toggle('blocked', select.value === '0');
+        show($('#gateOut'), '配置已修改，点击「保存到 assets/」后生效');
+      };
+      row.appendChild(info);
+      row.appendChild(select);
+      box.appendChild(row);
+    });
+  }
+
+  async function loadGateAccess(silent) {
+    try {
+      const data = await readFromService('gateaccess');
+      gateData = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+      renderGateAccess();
+      if (!silent) show($('#gateOut'), '已读取 ' + GATES.length + ' 处门禁配置');
+    } catch (e) {
+      if (!silent) show($('#gateOut'), '读取失败：' + e.message + '\n请先启动本地服务。', true);
+    }
+  }
+
+  $('#btnSaveGates').onclick = () => saveToAssets('gateaccess', gateData, $('#gateOut'));
+  $('#btnDownGates').onclick = () => download('gateaccess.json', gateData, $('#gateOut'));
+  $('#btnGateReload').onclick = () => loadGateAccess(false);
+  renderGateAccess();
 
   function entryOf(v) {
     if (typeof v === 'string') return { tag: '', text: v, images: [] };
@@ -580,6 +656,7 @@
   (async () => {
     renderKeys();
     refreshJson();
+    await loadGateAccess(true);
     try {
       const bus = await readFromService('busfeed');
       if (bus && Array.isArray(bus.buses) && bus.buses.length) {

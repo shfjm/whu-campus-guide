@@ -65,6 +65,12 @@ const PathNet = (() => {
       return { ok: false, reason: '起点或终点附近缺少校内小路数据' };
     }
 
+    const blocked = new Set();
+    (opts.blockedGates || []).forEach(p => {
+      const hit = nearest(p);
+      if (hit.id && hit.distance <= 60) blocked.add(hit.id);
+    });
+
     const dist = {}, prev = {};
     Object.keys(nodes).forEach(id => { dist[id] = Infinity; });
     dist[s.id] = 0;
@@ -78,6 +84,7 @@ const PathNet = (() => {
       done[id] = true;
       if (id === e.id) break;
       for (const nb of nodes[id].e) {
+        if (blocked.has(nb.to)) continue;
         let f = FACTOR[nb.hw] || 1.05;
         if (opts.avoidSteps && nb.hw === 'steps') f *= 25;
         // 尽量不在地面横穿八一路：优先走地下通道

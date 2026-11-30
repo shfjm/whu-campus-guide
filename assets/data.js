@@ -53,18 +53,20 @@ const LANDMARKS = [
    type: teaching | dorm | canteen | gate | library | sports | service
    node: 接驳的路网节点（见 graph.js）
    alias: 搜索别名 */
+const APP_VERSION = '1.1.0';
+
 const PLACES = [
   /* ===== 文理学部 · 门禁 ===== */
   { id: 'zm', name: '正门', full: '正门（八一路）', type: 'gate', zone: 'wl', lat: 30.53569, lng: 114.35270, node: 'n_zm', alias: ['牌坊', '大门', '校门'],
-    gate: { card: true, from: '06:00', to: '23:30', note: '车辆闸机 + 人行通道，校外人员进校需预约' } },
+    gate: { student: true, card: true, from: '06:00', to: '23:30', note: '车辆闸机 + 人行通道，校外人员进校需预约' } },
   { id: 'cg', name: '茶港门', type: 'gate', zone: 'wl', lat: 30.54166, lng: 114.34905, node: 'n_cg', alias: ['茶港'],
-    gate: { card: true, from: '00:00', to: '23:59', note: '24 小时开放，夜间人少，往医学部方向常走这里' } },
+    gate: { student: true, card: true, from: '00:00', to: '23:59', note: '24 小时开放，夜间人少，往医学部方向常走这里' } },
   { id: 'dm', name: '东门', full: '东门（东湖南路）', type: 'gate', zone: 'wl', lat: 30.5406, lng: 114.3710, node: 'n_dm',
-    gate: { card: true, from: '06:00', to: '22:30', note: '22:30 关闭，靠近工学部与东湖' } },
+    gate: { student: true, card: true, from: '06:00', to: '22:30', note: '22:30 关闭，靠近工学部与东湖' } },
   { id: 'lb', name: '凌波门', full: '凌波门（东湖栈桥）', type: 'gate', zone: 'wl', lat: 30.54559, lng: 114.36510, node: 'n_lb', alias: ['栈桥', '日出'],
-    gate: { card: true, from: '06:00', to: '22:00', note: '出校即东湖栈桥，22:00 关闭' } },
+    gate: { student: true, card: true, from: '06:00', to: '22:00', note: '出校即东湖栈桥，22:00 关闭' } },
   { id: 'tun', name: '地下通道', full: '文理学部—信息学部地下通道', type: 'gate', zone: 'wl', lat: 30.5326, lng: 114.3584, node: 'n_tun', alias: ['通道'],
-    gate: { card: true, from: '06:00', to: '23:00', tunnel: true, note: '校内地下通道，需刷校园卡，23:00 关闭；不用横穿八一路' } },
+    gate: { student: true, card: true, from: '06:00', to: '23:00', tunnel: true, note: '校内地下通道，需刷校园卡，23:00 关闭；不用横穿八一路' } },
 
   /* ===== 文理学部 · 教学 / 公共 ===== */
   { id: 'j1', name: '第一教学楼', type: 'teaching', zone: 'wl', lat: 30.5366, lng: 114.3548, node: 'n_j1', alias: ['教一', '一教'] },
@@ -101,14 +103,14 @@ const PLACES = [
   { id: 'gx_dorm', name: '工学部宿舍', type: 'dorm', zone: 'gx', lat: 30.54480, lng: 114.36055, node: 'n_gx3', area: '工学部' },
   { id: 'gx_canteen', name: '工学部食堂', type: 'canteen', zone: 'gx', lat: 30.54547, lng: 114.36020, node: 'n_gx2' },
   { id: 'gxm', name: '工学部大门', type: 'gate', zone: 'gx', lat: 30.54265, lng: 114.35142, node: 'n_gxm',
-    gate: { card: true, from: '06:00', to: '23:00', note: '以车辆通行为主，行人可刷卡通行' } },
+    gate: { student: true, card: true, from: '06:00', to: '23:00', note: '以车辆通行为主，行人可刷卡通行' } },
 
   /* ===== 信息学部 ===== */
   { id: 'xx_teach', name: '信息学部教学楼', type: 'teaching', zone: 'xx', lat: 30.52946, lng: 114.35511, node: 'n_xb4', alias: ['信部教学楼'] },
   { id: 'xx_dorm', name: '信息学部宿舍', type: 'dorm', zone: 'xx', lat: 30.53091, lng: 114.35225, node: 'n_xb3', area: '信息学部' },
   { id: 'xx_canteen', name: '信息学部食堂', type: 'canteen', zone: 'xx', lat: 30.53061, lng: 114.35363, node: 'n_xb2' },
   { id: 'xxm', name: '信息学部大门', type: 'gate', zone: 'xx', lat: 30.52563, lng: 114.35606, node: 'n_xbm', alias: ['广埠屯', '信部大门'],
-    gate: { card: true, from: '00:00', to: '23:59', note: '临珞喻路，广埠屯地铁站方向' } },
+    gate: { student: true, card: true, from: '00:00', to: '23:59', note: '临珞喻路，广埠屯地铁站方向' } },
 
   /* ===== 医学部 ===== */
   { id: 'yx_teach', name: '医学部教学楼', type: 'teaching', zone: 'yx', lat: 30.55658, lng: 114.35018, node: 'n_med2', alias: ['医学部'] },
@@ -116,7 +118,7 @@ const PLACES = [
   { id: 'yx_canteen', name: '医学部食堂', type: 'canteen', zone: 'yx', lat: 30.55535, lng: 114.35070, node: 'n_med1' },
   { id: 'yx_play', name: '医学部操场', type: 'sports', zone: 'yx', lat: 30.55769, lng: 114.34754, node: 'n_med4' },
   { id: 'yxm', name: '医学部大门', type: 'gate', zone: 'yx', lat: 30.55400, lng: 114.34700, node: 'n_med_m',
-    gate: { card: true, from: '06:00', to: '23:00', note: '临东湖路，去文理学部需经校外道路或坐校车' } }
+    gate: { student: true, card: true, from: '06:00', to: '23:00', note: '临东湖路，去文理学部需经校外道路或坐校车' } }
 ];
 
 const DORM_RULE = { close: '23:30', card: true, note: '宿舍楼 23:30 关门，晚归需登记' };

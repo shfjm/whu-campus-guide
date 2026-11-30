@@ -387,7 +387,7 @@
       const d = g.at - nav.along;
       if (!nav.gateDone[i] && d <= 55 && d > -25) {
         nav.gateDone[i] = true;
-        speak(`前方${g.kind === 'tunnel' ? '地下通道' : g.name}，${g.card ? '请刷校园卡' : '注意开放时间'}`, { cancel: true });
+        speak(`前方${g.kind === 'tunnel' ? '地下通道' : g.name}，${g.student === false ? '学生不可通行，请注意绕行' : g.card ? '请刷校园卡' : '注意开放时间'}`, { cancel: true });
       }
     });
 
@@ -722,7 +722,7 @@
         name: p.full || p.name,
         kind: p.gate.tunnel ? 'tunnel' : 'gate',
         from: p.gate.from, to: p.gate.to,
-        card: !!p.gate.card, note: p.gate.note || '',
+        card: !!p.gate.card, student: p.gate.student !== false, note: p.gate.note || '',
         arrival: Engine.fmtMin(arrival),
         closed: !Engine.inWindow(((arrival % 1440) + 1440) % 1440, p.gate.from, p.gate.to)
       });
@@ -746,7 +746,7 @@
           const arrival = departMin + along / MAP.walkSpeed;
           gates.push({
             nodeId: 'tun', along, name: '地下通道（八一路）', kind: 'tunnel',
-            from: '06:00', to: '23:00', card: true, note: '横穿八一路请走地下通道并刷校园卡',
+            from: '06:00', to: '23:00', card: true, student: !tunnel.gate || tunnel.gate.student !== false, note: '横穿八一路请走地下通道并刷校园卡',
             arrival: Engine.fmtMin(arrival),
             closed: !Engine.inWindow(((arrival % 1440) + 1440) % 1440, '06:00', '23:00')
           });
@@ -785,6 +785,9 @@
     }
     gates.filter(g => g.closed).forEach(g => {
       warnings.push({ level: 'danger', text: `${g.name} 此时已关闭（${g.from}–${g.to}）` });
+    });
+    gates.filter(g => g.student === false).forEach(g => {
+      warnings.push({ level: 'danger', text: `${g.name} 已由开发者设置为学生禁行，请绕行` });
     });
     if (crossingWarn) warnings.push(crossingWarn);
     const rule = Engine.placeRule(endPlace);
@@ -845,6 +848,9 @@
     gates.filter(g => g.closed).forEach(g => {
       warnings.push({ level: 'danger', text: `${g.name} 此时已关闭（${g.from}–${g.to}），无法通行` });
     });
+    gates.filter(g => g.student === false).forEach(g => {
+      warnings.push({ level: 'danger', text: `${g.name} 已由开发者设置为学生禁行，请绕行` });
+    });
     if (crossingWarn && !gates.some(g => g.kind === 'tunnel')) warnings.push(crossingWarn);
     const rule = Engine.placeRule(endPlace);
     if (rule && rule.close) {
@@ -865,7 +871,11 @@
 
   /* 严格沿校内白色小路（OSM 路网）规划 */
   function buildPathNetResult(startPlace, endPlace, departMin, accessible, strict, speed = MAP.walkSpeed) {
-    const pr = PathNet.route(startPlace, endPlace, { avoidSteps: accessible, avoidOff: strict !== false });
+    const pr = PathNet.route(startPlace, endPlace, {
+      avoidSteps: accessible,
+      avoidOff: strict !== false,
+      blockedGates: PLACES.filter(p => p.gate && p.gate.student === false)
+    });
     if (!pr || !pr.ok) return pr || { ok: false, reason: '小路网规划失败' };
 
     const geom = pr.geometry;
@@ -882,6 +892,7 @@
         gates.push({
           nodeId: 'tun', along: cum[ti], name: (tun && tun.full) || '地下通道',
           kind: 'tunnel', from: '06:00', to: '23:00', card: true,
+          student: !tun || !tun.gate || tun.gate.student !== false,
           note: '横穿八一路经此通道，需刷校园卡',
           arrival: Engine.fmtMin(arrival),
           closed: !Engine.inWindow(((arrival % 1440) + 1440) % 1440, '06:00', '23:00')
@@ -900,6 +911,9 @@
     }
     gates.filter(g => g.closed).forEach(g => {
       warnings.push({ level: 'danger', text: `${g.name} 此时已关闭（${g.from}–${g.to}），无法通行` });
+    });
+    gates.filter(g => g.student === false).forEach(g => {
+      warnings.push({ level: 'danger', text: `${g.name} 已由开发者设置为学生禁行，请绕行` });
     });
     if (crossingWarn && !gates.some(g => g.kind === 'tunnel')) warnings.push(crossingWarn);
     if (accessible) {
@@ -1095,7 +1109,8 @@
       addBadge('info', `步行 ${r.bus.walkMeters} 米 · 乘车 ${r.bus.rideMeters} 米`);
       if (r.bus.headway) addBadge('info', `约 ${r.bus.headway} 分钟一班 · 等车 ${r.bus.wait} 分钟`);
     } else if (state.mode === 'bike' && r.source === 'bike') addBadge('info', '骑行路线');
-    r.gates.forEach(g => addBadge(g.closed ? 'danger' : 'warn', `${g.name}${g.card ? ' · 刷卡' : ''}`));
+    r.gates.forEach(g => addBadge(g.closed || g.student === false ? 'danger' : 'warn',
+      `${g.name}${g.student === false ? ' · 学生禁行' : g.card ? ' · 刷卡' : ''}`));
     (r.warnings || []).forEach(w => addBadge(w.level, w.text));
 
     renderPlaceInfoCard();
@@ -1110,12 +1125,12 @@
     card.hidden = false;
     r.gates.forEach(g => {
       const item = document.createElement('div');
-      item.className = `gate-item ${g.closed ? 'closed' : ''} ${g.kind === 'tunnel' ? 'tunnel' : ''}`;
+      item.className = `gate-item ${g.closed || g.student === false ? 'closed' : ''} ${g.kind === 'tunnel' ? 'tunnel' : ''}`;
       item.innerHTML = `
         <div class="gate-icon">${g.kind === 'tunnel' ? '通' : '门'}</div>
         <div>
           <div class="gate-main">${g.name} · ${g.arrival} 到达</div>
-          <div class="gate-sub">${g.closed ? '此时已关闭' : `开放 ${g.from}–${g.to}`}${g.card ? ' · 需刷校园卡' : ''}<br>${g.note || ''}</div>
+          <div class="gate-sub">${g.student === false ? '学生禁止通行' : g.closed ? '此时已关闭' : `开放 ${g.from}–${g.to}`}${g.student !== false && g.card ? ' · 需刷校园卡' : ''}<br>${g.note || ''}</div>
         </div>`;
       list.appendChild(item);
     });
@@ -1489,9 +1504,17 @@
     });
   }
 
-  /* ---------- 开发者数据：读 assets/placeinfo.json 与 assets/busfeed.json（由 dev.html 生成） ---------- */
+  /* ---------- 开发者数据：读 assets/placeinfo.json、busfeed.json 与 gateaccess.json ---------- */
   const placeInfo = {};
   let busFeed = null;
+  let gateAccess = {};
+
+  function applyGateAccess(obj) {
+    gateAccess = obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+    PLACES.forEach(p => {
+      if (p.gate) p.gate.student = gateAccess[p.id] !== false;
+    });
+  }
 
   async function fetchDevJson(name) {
     try {
@@ -1513,6 +1536,7 @@
 
   async function loadDevData() {
     await AmapApi.check();
+    applyGateAccess(await fetchDevJson('gateaccess.json'));
     const info = await fetchDevJson('placeinfo.json');
     if (info && typeof info === 'object' && !Array.isArray(info)) {
       Object.keys(placeInfo).forEach(k => delete placeInfo[k]);
@@ -1533,8 +1557,10 @@
         busFeed = obj || null;
         renderBusFeed();
       },
+      setGateAccess(obj) { applyGateAccess(obj); },
       getPlaceInfo() { return placeInfo; },
-      getBusFeed() { return busFeed; }
+      getBusFeed() { return busFeed; },
+      getGateAccess() { return gateAccess; }
     };
     const devReady = loadDevData();
     // 巴士数据与高德 Key 都可能被外部更新，每 20 秒重读一次（保存 Key 后无需刷新页面）
@@ -1788,6 +1814,7 @@
 
   /* ---------- 启动 ---------- */
   async function init() {
+    $('#appVersion').textContent = '武汉大学校内导航 · v' + APP_VERSION;
     renderFilters();
     bindSearch();
     bindPanel();
