@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>珞珈导航 · 开发者工具</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --green-700: #2f5c44; --green-600: #3f7458; --green-100: #eaf1ec;
+    --line: #dfe6e1; --muted: #78857d; --bg: #f3f5f2; --card: #fff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: #2b3a31;
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    background: var(--green-700); color: #fff; padding: 14px 20px;
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header p { margin: 0; font-size: 12px; opacity: .8; }
+  main { max-width: 880px; margin: 20px auto 60px; padding: 0 16px; }
+  section {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; margin-bottom: 16px;
+  }
+  h2 { font-size: 14px; color: var(--green-700); margin: 0 0 4px; }
+  .hint { font-size: 12px; color: var(--muted); margin: 0 0 12px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--green-700); margin: 10px 0 4px; }
+  input[type=text], input[type=password], textarea {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+    font: inherit; font-size: 12.5px; color: #2b3a31; background: #fbfcfb;
+  }
+  textarea { font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.65; resize: vertical; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  button {
+    padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: #fff; color: var(--green-700); font: inherit; font-size: 12.5px; cursor: pointer;
+  }
+  button:hover { background: var(--green-100); }
+  button.primary { background: var(--green-600); border-color: var(--green-600); color: #fff; }
+  button.primary:hover { background: var(--green-700); }
+  .out {
+    margin-top: 10px; padding: 9px 11px; border-radius: 8px; font-size: 12px;
+    background: #f5f8f5; border-left: 3px solid var(--green-600);
+    white-space: pre-wrap; word-break: break-all; color: #43544a; min-height: 18px;
+  }
+  .out.err { background: #fdf3f2; border-left-color: #c0564a; color: #8c3d34; }
+  .ok { color: var(--green-700); }
+  .kv { font-size: 12px; color: var(--muted); }
+  code { background: #eef2ef; border-radius: 4px; padding: 0 4px; font-size: 11.5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+  .chip {
+    padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px;
+    background: #fff; color: var(--green-700); font-size: 12px; cursor: pointer;
+  }
+  .chip.on { background: var(--green-600); border-color: var(--green-600); color: #fff; }
+  .imgs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .thumb {
+    position: relative; width: 96px; height: 72px; border: 1px solid var(--line);
+    border-radius: 8px; overflow: hidden; background: #eef2ef;
+  }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb button {
+    position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; padding: 0;
+    line-height: 1; border: 0; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff;
+    font-size: 12px; cursor: pointer;
+  }
+  details { margin-top: 12px; }
+  summary { font-size: 12px; color: var(--muted); cursor: pointer; }
+  details textarea { margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>珞珈导航 · 开发者工具</h1>
+  <p>仅本地使用 · 双击本文件打开（file://），本地服务已屏蔽 /dev.html</p>
+</header>
+
+<main>
+  <section>
+    <h2>1. 本地服务</h2>
+    <p class="hint">填写「保存到资源目录」时需要本地服务在运行（双击「启动.bat」或 <code>node server.js</code>）。高德接口测试也经本机服务转发。</p>
+    <label>服务地址</label>
+    <input id="apiBase" type="text" value="http://localhost:8123">
+    <div class="row">
+      <button id="btnPing">检测连接</button>
+      <span class="kv" id="pingState">未检测</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. 高德 Key（主界面导航使用）</h2>
+    <p class="hint">只需保存一次：Key 写入 <code>assets/amapkey.json</code> 后，主界面步行 / 骑行 / 校园巴士的接驳与站间行车都会自动调用高德，下一次规划即生效。Key 需为「Web 服务」类型并已开通路径规划。</p>
+    <label>Key</label>
+    <input id="amapKey" type="password" placeholder="粘贴高德 Web 服务 Key" autocomplete="off">
+    <div class="row">
+      <button class="primary" id="btnSaveKey">保存</button>
+      <button id="btnClearKey">清除</button>
+    </div>
+    <div class="out" id="keyOut">未保存</div>
+    <label>测试路线（WGS-84 经纬度，页面自动转 GCJ-02）</label>
+    <div class="row">
+      <input id="tFrom" type="text" value="30.53569,114.35270" style="flex:1;min-width:180px">
+      <input id="tTo" type="text" value="30.53856,114.35860" style="flex:1;min-width:180px">
+      <button id="btnTestAmap">测试步行</button>
+    </div>
+    <div class="out" id="amapOut">默认：正门 → 梅园宿舍</div>
+  </section>
+
+  <section>
+    <h2>3. 目的地介绍</h2>
+    <p class="hint">直接选地点、写介绍，不用碰代码。保存后写入 <code>assets/placeinfo.json</code>，主界面把该地点设为终点时显示。</p>
+    <div class="row">
+      <input id="plKey" list="plKeys" placeholder="选择或输入地点名（也可填 id，如 j1）" style="flex:1;min-width:220px">
+      <datalist id="plKeys"></datalist>
+      <button id="btnPlNew">新建</button>
+      <button id="btnPlDel">删除该地点</button>
+    </div>
+    <div class="chips" id="plChips"></div>
+    <label>小标签（可选，如：牌坊 / 食堂 / 宿舍）</label>
+    <input id="plTag" type="text" placeholder="留空则不显示">
+    <label>介绍正文</label>
+    <textarea id="plText" rows="6" placeholder="直接写介绍，可换行。例如：梅园食堂、超市、快递点都在楼下，步行 3 分钟可达。"></textarea>
+    <label>图片（可选，自动压缩后内嵌）</label>
+    <div class="imgs" id="plImgs"></div>
+    <div class="row">
+      <button id="btnPlPick">添加图片…</button>
+      <input id="plFile" type="file" accept="image/*" multiple hidden>
+      <span class="kv" id="plImgState"></span>
+    </div>
+    <div class="row">
+      <button class="primary" id="btnSavePlace">保存到 assets/</button>
+      <button id="btnDownPlace">下载 placeinfo.json</button>
+      <button id="btnCopyPlace">复制 JSON</button>
+      <button id="btnPlReload">从服务读取</button>
+    </div>
+    <div class="out" id="placeOut">尚未操作</div>
+    <details>
+      <summary>高级：查看 / 导入 JSON</summary>
+      <textarea id="placeText" rows="8" readonly></textarea>
+      <div class="row">
+        <button id="btnImportPlace">从文件导入…</button>
+        <input id="placeImport" type="file" accept=".json,application/json" hidden>
+      </div>
+    </details>
+  </section>
+
+  <section>
+    <h2>4. 实时巴士 busfeed.json</h2>
+    <p class="hint">主界面每 20 秒重读该文件。经纬度填 WGS-84；<code>next</code> 为下一站站名；不填 <code>eta</code> 时按车辆到下一站的直线距离估算分钟数。</p>
+    <textarea id="busText" rows="12"></textarea>
+    <div class="row">
+      <button class="primary" id="btnSaveBus">保存到 assets/</button>
+      <button id="btnDownBus">下载 busfeed.json</button>
+      <button id="btnCopyBus">复制 JSON</button>
+      <button id="btnFmtBus">格式化</button>
+    </div>
+    <div class="out" id="busOut">尚未操作</div>
+  </section>
+
+  <section>
+    <h2>5. 用户建议</h2>
+    <p class="hint">主页面「建议」按钮提交的内容会汇总在这里，保存在 <code>assets/feedback.json</code>；点删除会同步写回文件。</p>
+    <div class="row">
+      <button id="btnFbReload">刷新列表</button>
+      <button id="btnFbExport">导出 JSON</button>
+      <span class="kv" id="fbCount">未读取</span>
+    </div>
+    <div class="fb-list" id="fbList"><div class="kv">点「刷新列表」读取</div></div>
+    <div class="out" id="fbDevOut">尚未操作</div>
+  </section>
+
+  <section>
+    <h2>6. 说明</h2>
+    <p class="hint">
+      1) 本页不通过本地服务打开：服务端对 <code>/dev.html</code> 直接返回 404。<br>
+      2) 打开本页时会自动读取 assets 里已有内容；保存后写入 <code>assets/placeinfo.json</code>、<code>assets/busfeed.json</code>、<code>assets/amapkey.json</code>，主页面刷新即可看到。改乱了可点「从服务读取」还原。<br>
+      3) 没开本地服务时，可用「下载」按钮自行替换 assets 目录下的同名文件。<br>
+      4) 图片会压缩成内嵌 data URL 一起写进 placeinfo.json，文件会变大，建议每个地点 1～3 张、单张原图不超过 2MB。<br>
+      5) 校园小贴士暂留白，后续可在此处扩展由开发者填写的内容。
+    </p>
+  </section>
+</main>
+
+<script src="assets/data.js"></script>
+<script>
+(function () {
+  const $ = s => document.querySelector(s);
+  const KEY_STORE = 'navAmapDevKey';
+
+  function api() { return $('#apiBase').value.trim().replace(/\/+$/, ''); }
+
+  function show(el, text, isErr) {
+    el.textContent = text;
+    el.classList.toggle('err', !!isErr);
+  }
+
+  /* ---------- 本地服务连通 ---------- */
+  $('#btnPing').onclick = async () => {
+    const st = $('#pingState');
+    st.textContent = '检测中…';
+    try {
+      const res = await fetch(api() + '/api/dev/ping', { cache: 'no-store' });
+      const j = await res.json();
+      st.textContent = j && j.ok ? '已连接 ' + api() : '响应异常';
+      st.className = 'kv ' + (j && j.ok ? 'ok' : '');
+    } catch (e) {
+      st.textContent = '未连接，请先运行本地服务';
+      st.className = 'kv';
+    }
+  };
+
+  /* ---------- 高德 Key ---------- */
+  try { $('#amapKey').value = localStorage.getItem(KEY_STORE) || ''; } catch (e) {}
+  $('#btnSaveKey').onclick = async () => {
+    const key = $('#amapKey').value.trim();
+    try { localStorage.setItem(KEY_STORE, key); } catch (e) {}
+    if (!key) { show($('#keyOut'), 'Key 为空，未写入', true); return; }
+    await saveToAssets('amapkey', { key }, $('#keyOut'));
+  };
+  $('#btnClearKey').onclick = async () => {
+    try { localStorage.removeItem(KEY_STORE); } catch (e) {}
+    $('#amapKey').value = '';
+    await saveToAssets('amapkey', { key: '' }, $('#keyOut'));
+  };
+
+  /* ---------- WGS-84 → GCJ-02 ---------- */
+  const PI = Math.PI, A = 6378245.0, EE = 0.00669342162296594323;
+  function outOfChina(lat, lng) { return !(lng > 73.66 && lng < 135.05 && lat > 3.86 && lat < 53.55); }
+  function tLat(x, y) {
+    let r = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+    r += (20 * Math.sin(6 * x * PI) + 20 * Math.sin(2 * x * PI)) * 2 / 3;
+    r += (20 * Math.sin(y * PI) + 40 * Math.sin(y / 3 * PI)) * 2 / 3;
+    r += (160 * Math.sin(y / 12 * PI) + 320 * Math.sin(y * PI / 30)) * 2 / 3;
+    return r;
+  }
+  function tLng(x, y) {
+    let r = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+    r += (20 * Math.sin(6 * x * PI) + 20 * Math.sin(2 * x * PI)) * 2 / 3;
+    r += (20 * Math.sin(x * PI) + 40 * Math.sin(x / 3 * PI)) * 2 / 3;
+    r += (150 * Math.sin(x / 12 * PI) + 300 * Math.sin(x / 30 * PI)) * 2 / 3;
+    return r;
+  }
+  function gcj(lat, lng) {
+    if (outOfChina(lat, lng)) return [lat, lng];
+    let dLat = tLat(lng - 105, lat - 35);
+    let dLng = tLng(lng - 105, lat - 35);
+    const radLat = lat / 180 * PI;
+    let magic = Math.sin(radLat);
+    magic = 1 - EE * magic * magic;
+    const sqrtMagic = Math.sqrt(magic);
+    dLat = (dLat * 180) / ((A * (1 - EE)) / (magic * sqrtMagic) * PI);
+    dLng = (dLng * 180) / (A / sqrtMagic * Math.cos(radLat) * PI);
+    return [lat + dLat, lng + dLng];
+  }
+  function parseLL(s) {
+    const p = String(s).split(/[,，\s]+/).map(Number);
+    if (p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) return null;
+    return { lat: p[0], lng: p[1] };
+  }
+  function toAmap(p) {
+    const g = gcj(p.lat, p.lng);
+    return g[1].toFixed(6) + ',' + g[0].toFixed(6); // 高德：经度,纬度
+  }
+
+  $('#btnTestAmap').onclick = async () => {
+    const out = $('#amapOut');
+    const key = $('#amapKey').value.trim();
+    if (!key) { show(out, '请先填写并保存 Key', true); return; }
+    const a = parseLL($('#tFrom').value), b = parseLL($('#tTo').value);
+    if (!a || !b) { show(out, '起终点格式应为「纬度,经度」', true); return; }
+    show(out, '请求中…');
+    try {
+      const url = api() + '/api/amap/walking?origin=' + encodeURIComponent(toAmap(a))
+        + '&destination=' + encodeURIComponent(toAmap(b)) + '&key=' + encodeURIComponent(key);
+      const res = await fetch(url, { cache: 'no-store' });
+      const j = await res.json();
+      if (j.status !== '1' || !j.route || !j.route.paths || !j.route.paths.length) {
+        show(out, '高德返回失败：' + (j.info || '未知') + '（' + (j.infocode || '') + '）', true);
+        return;
+      }
+      const p = j.route.paths[0];
+      const steps = (p.steps || []).map((s, i) => (i + 1) + '. ' + s.instruction).join('\n');
+      show(out, '成功：距离 ' + p.distance + ' 米，预计 ' + Math.round(p.duration / 60) + ' 分钟\n'
+        + '折线点数 ' + ((p.steps || []).reduce((n, s) => n + (s.polyline || '').split(';').length, 0))
+        + '\n' + steps);
+    } catch (e) {
+      show(out, '请求失败：' + e.message + '\n（确认本地服务已启动，且服务端已允许跨域）', true);
+    }
+  };
+
+  /* ---------- 数据样例 ---------- */
+  const BUS_SAMPLE = {
+    "updated": new Date().toISOString(),
+    "buses": [
+      { "line": "1号线", "lat": 30.5357, "lng": 114.3527, "next": "梅园宿舍", "eta": 3 },
+      { "line": "2号线", "lat": 30.5410, "lng": 114.3610, "next": "工学部", "eta": 6 }
+    ]
+  };
+  $('#busText').value = JSON.stringify(BUS_SAMPLE, null, 2);
+
+  function parseBus() {
+    let v;
+    try { v = JSON.parse($('#busText').value); } catch (e) {
+      show($('#busOut'), 'JSON 语法错误：' + e.message, true);
+      return null;
+    }
+    if (!v || !Array.isArray(v.buses)) { show($('#busOut'), '需为 { "buses": [...] } 结构', true); return null; }
+    return v;
+  }
+
+  async function saveToAssets(name, data, out) {
+    show(out, '保存中…');
+    try {
+      const res = await fetch(api() + '/api/dev/save?name=' + name, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      const j = await res.json();
+      if (!res.ok || !j.ok) { show(out, '保存失败：' + (j.info || res.status), true); return; }
+      show(out, '已保存到 ' + j.path + '（主页面刷新后生效）');
+    } catch (e) {
+      show(out, '保存失败：' + e.message + '\n可改用「下载」按钮，自行替换 assets 下的文件。', true);
+    }
+  }
+
+  function download(name, data, out) {
+    try {
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      show(out, '已开始下载 ' + name + '，请放入 assets 目录覆盖同名文件');
+    } catch (e) {
+      show(out, '下载失败：' + e.message, true);
+    }
+  }
+
+  async function copyJson(el, out) {
+    try {
+      await navigator.clipboard.writeText(el.value);
+      show(out, '已复制到剪贴板');
+    } catch (e) {
+      el.focus(); el.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      show(out, ok ? '已复制到剪贴板' : '复制失败，请手动全选复制', !ok);
+    }
+  }
+
+  function formatJson(el, out) {
+    try {
+      el.value = JSON.stringify(JSON.parse(el.value), null, 2);
+      show(out, '已格式化');
+    } catch (e) {
+      show(out, 'JSON 语法错误：' + e.message, true);
+    }
+  }
+
+  /* ---------- 目的地介绍：表单编辑 ---------- */
+  let placeData = {};
+  let editingKey = '';
+  let curImages = [];
+  const KNOWN = (typeof PLACES !== 'undefined' && Array.isArray(PLACES)) ? PLACES : [];
+
+  function entryOf(v) {
+    if (typeof v === 'string') return { tag: '', text: v, images: [] };
+    if (!v || typeof v !== 'object') return { tag: '', text: '', images: [] };
+    return {
+      tag: typeof v.tag === 'string' ? v.tag : '',
+      text: typeof v.text === 'string' ? v.text : '',
+      images: Array.isArray(v.images) ? v.images.filter(x => typeof x === 'string') : []
+    };
+  }
+
+  function renderKeys() {
+    const dl = $('#plKeys');
+    dl.innerHTML = '';
+    const names = KNOWN.map(p => p.name).concat(Object.keys(placeData));
+    Array.from(new Set(names)).forEach(n => {
+      const o = document.createElement('option');
+      o.value = n;
+      dl.appendChild(o);
+    });
+    const box = $('#plChips');
+    box.innerHTML = '';
+    const keys = Object.keys(placeData);
+    if (!keys.length) {
+      const tip = document.createElement('span');
+      tip.className = 'kv';
+      tip.textContent = '还没有填写任何地点';
+      box.appendChild(tip);
+      return;
+    }
+    keys.forEach(k => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (k === editingKey ? ' on' : '');
+      b.textContent = k;
+      b.onclick = () => loadEntry(k);
+      box.appendChild(b);
+    });
+  }
+
+  function refreshJson() { $('#placeText').value = JSON.stringify(placeData, null, 2); }
+
+  function renderImgs() {
+    const box = $('#plImgs');
+    box.innerHTML = '';
+    curImages.forEach((src, i) => {
+      const d = document.createElement('div');
+      d.className = 'thumb';
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '介绍图片 ' + (i + 1);
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.textContent = '×';
+      x.title = '移除这张图片';
+      x.onclick = () => { curImages.splice(i, 1); renderImgs(); };
+      d.appendChild(img);
+      d.appendChild(x);
+      box.appendChild(d);
+    });
+    $('#plImgState').textContent = curImages.length ? curImages.length + ' 张图片' : '';
+  }
+
+  function loadEntry(key) {
+    const e = entryOf(placeData[key]);
+    editingKey = key;
+    $('#plKey').value = key;
+    $('#plTag').value = e.tag;
+    $('#plText').value = e.text;
+    curImages = e.images.slice();
+    renderImgs();
+    renderKeys();
+    show($('#placeOut'), '正在编辑「' + key + '」');
+  }
+
+  function clearForm() {
+    editingKey = '';
+    $('#plKey').value = '';
+    $('#plTag').value = '';
+    $('#plText').value = '';
+    curImages = [];
+    renderImgs();
+    renderKeys();
+  }
+
+  // 把表单内容写回 placeData，成功后返回 true
+  function applyForm() {
+    const key = $('#plKey').value.trim();
+    if (!key) { show($('#placeOut'), '请先填写地点名（可从下拉列表选择）', true); return false; }
+    const text = $('#plText').value.trim();
+    const tag = $('#plTag').value.trim();
+    if (!text && !curImages.length) { show($('#placeOut'), '介绍正文和图片至少要填一项', true); return false; }
+    const entry = {};
+    if (tag) entry.tag = tag;
+    entry.text = text;
+    if (curImages.length) entry.images = curImages.slice();
+    if (editingKey && editingKey !== key) delete placeData[editingKey];  // 改地点名视为重命名
+    placeData[key] = entry;
+    editingKey = key;
+    refreshJson();
+    renderKeys();
+    return true;
+  }
+
+  $('#btnPlNew').onclick = () => { clearForm(); show($('#placeOut'), '已清空，可填写新地点'); };
+  $('#btnPlDel').onclick = () => {
+    const key = editingKey || $('#plKey').value.trim();
+    if (!key || !(key in placeData)) { show($('#placeOut'), '该地点还没有已保存的介绍', true); return; }
+    delete placeData[key];
+    clearForm();
+    refreshJson();
+    show($('#placeOut'), '已删除「' + key + '」，记得保存到 assets/');
+  };
+
+  async function readFromService(name) {
+    const res = await fetch(api() + '/api/dev/read?name=' + name, { cache: 'no-store' });
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.info || '读取失败');
+    return j.data;
+  }
+
+  async function loadPlaceFromService(silent) {
+    try {
+      const data = await readFromService('placeinfo');
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        placeData = data;
+        clearForm();
+        refreshJson();
+        if (!silent) show($('#placeOut'), '已读取 ' + Object.keys(placeData).length + ' 个地点的介绍');
+      } else if (!silent) {
+        show($('#placeOut'), 'assets/placeinfo.json 还是空的，可以直接开始填写');
+      }
+    } catch (e) {
+      if (!silent) {
+        show($('#placeOut'), '读取失败：' + e.message + '\n请先启动本地服务，或用「高级」里的导入 JSON。', true);
+      }
+    }
+  }
+
+  $('#btnPlReload').onclick = () => loadPlaceFromService(false);
+
+  $('#btnSavePlace').onclick = async () => {
+    if (!applyForm()) return;
+    await saveToAssets('placeinfo', placeData, $('#placeOut'));
+  };
+  $('#btnDownPlace').onclick = () => download('placeinfo.json', placeData, $('#placeOut'));
+  $('#btnCopyPlace').onclick = () => copyJson($('#placeText'), $('#placeOut'));
+
+  $('#btnPlPick').onclick = () => {
+    if (!$('#plKey').value.trim()) { show($('#placeOut'), '请先填写地点名', true); return; }
+    $('#plFile').click();
+  };
+
+  function loadImage(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('图片无法解析'));
+        img.src = fr.result;
+      };
+      fr.onerror = () => reject(new Error('读取失败'));
+      fr.readAsDataURL(file);
+    });
+  }
+
+  function shrink(img) {
+    const maxW = 1000;
+    const scale = Math.min(1, maxW / img.naturalWidth);
+    const w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    cv.getContext('2d').drawImage(img, 0, 0, w, h);
+    return cv.toDataURL('image/jpeg', 0.82);
+  }
+
+  $('#plFile').onchange = async e => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    try {
+      for (const f of files) curImages.push(shrink(await loadImage(f)));
+      renderImgs();
+      show($('#placeOut'), '图片已加入，点「保存到 assets/」写入文件');
+    } catch (err) {
+      show($('#placeOut'), '图片处理失败：' + err.message, true);
+    }
+  };
+
+  $('#btnImportPlace').onclick = () => $('#placeImport').click();
+  $('#placeImport').onchange = async e => {
+    const f = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('顶层需为对象');
+      placeData = data;
+      clearForm();
+      refreshJson();
+      show($('#placeOut'), '已导入 ' + Object.keys(placeData).length + ' 个地点，记得保存或下载');
+    } catch (err) {
+      show($('#placeOut'), '导入失败：' + err.message, true);
+    }
+  };
+
+  // 启动时读取服务里已有的数据
+  (async () => {
+    renderKeys();
+    refreshJson();
+    try {
+      const bus = await readFromService('busfeed');
+      if (bus && Array.isArray(bus.buses) && bus.buses.length) {
+        $('#busText').value = JSON.stringify(bus, null, 2);
+      }
+    } catch (e) { /* 未启动服务时保留样例 */ }
+    await loadPlaceFromService(true);
+  })();
+
+  $('#btnSaveBus').onclick = () => {
+    const v = parseBus();
+    if (v) saveToAssets('busfeed', v, $('#busOut'));
+  };  $('#btnDownBus').onclick = () => {
+    const v = parseBus();
+    if (v) download('busfeed.json', v, $('#busOut'));
+  };
+  $('#btnCopyBus').onclick = () => copyJson($('#busText'), $('#busOut'));
+  $('#btnFmtBus').onclick = () => formatJson($('#busText'), $('#busOut'));
+
+  /* ---------- 用户建议 ---------- */
+  let fbData = { items: [] };
+
+  function fbTime(t) {
+    const d = new Date(t);
+    if (isNaN(d.getTime())) return t || '';
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  function renderFb() {
+    const box = $('#fbList');
+    box.innerHTML = '';
+    if (!fbData.items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'kv';
+      empty.textContent = '暂时没有收到建议';
+      box.appendChild(empty);
+      return;
+    }
+    fbData.items.forEach((it, i) => {
+      const el = document.createElement('div');
+      el.className = 'fb-item';
+      const head = document.createElement('div');
+      head.className = 'fb-head';
+      const chip = document.createElement('span');
+      chip.className = 'fb-chip';
+      chip.textContent = it.type || '其他';
+      const time = document.createElement('span');
+      time.textContent = fbTime(it.time);
+      head.appendChild(chip);
+      head.appendChild(time);
+      el.appendChild(head);
+
+      const txt = document.createElement('div');
+      txt.className = 'fb-text';
+      txt.textContent = it.text || '';
+      el.appendChild(txt);
+
+      const metaParts = [];
+      if (it.route) metaParts.push('路线：' + it.route);
+      if (it.contact) metaParts.push('联系：' + it.contact);
+      if (metaParts.length) {
+        const meta = document.createElement('div');
+        meta.className = 'fb-meta';
+        meta.textContent = metaParts.join(' · ');
+        el.appendChild(meta);
+      }
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'fb-del';
+      del.textContent = '删除';
+      del.onclick = async () => {
+        fbData.items.splice(i, 1);
+        renderFb();
+        $('#fbCount').textContent = '共 ' + fbData.items.length + ' 条';
+        await saveToAssets('feedback', fbData, $('#fbDevOut'));
+      };
+      el.appendChild(del);
+      box.appendChild(el);
+    });
+  }
+
+  async function loadFb() {
+    try {
+      const d = await readFromService('feedback');
+      fbData = d && Array.isArray(d.items) ? d : { items: [] };
+      renderFb();
+      $('#fbCount').textContent = '共 ' + fbData.items.length + ' 条';
+    } catch (e) {
+      show($('#fbDevOut'), '读取失败：' + e.message + '\n请先启动本地服务。', true);
+    }
+  }
+
+  $('#btnFbReload').onclick = loadFb;
+  $('#btnFbExport').onclick = () => download('feedback.json', fbData, $('#fbDevOut'));
+  loadFb();
+})();
+</script>
+</body>
+</html>

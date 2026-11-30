@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>珞珈导航 · 武汉大学校内导航</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">珞</div>
+      <div class="brand-text">
+        <h1>珞珈导航</h1>
+        <p>武汉大学校内导航</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="clock" id="clock">--:--</div>
+      <button class="ghost-btn" id="btnTheme" title="切换深色/浅色">夜间</button>
+      <button class="ghost-btn" id="btnFeedback">建议</button>
+      <button class="ghost-btn" id="btnHelp">使用说明</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel">
+      <button class="sheet-handle" id="sheetHandle" title="展开/收起面板"><span></span></button>
+      <!-- 搜索 -->
+      <section class="card search-card">
+        <div class="search-box">
+          <span class="search-icon">⌕</span>
+          <input id="searchInput" type="search" placeholder="搜楼名、食堂、宿舍，如「教五」「桂园」" autocomplete="off">
+          <button class="search-clear" id="searchClear" hidden>×</button>
+        </div>
+        <div class="search-filters" id="searchFilters"></div>
+        <div class="search-results" id="searchResults" hidden></div>
+      </section>
+
+      <!-- 起终点 -->
+      <section class="card">
+        <div class="card-title">路线规划</div>
+        <div class="mode-tabs" id="modeTabs">
+          <button class="mode-tab active" data-mode="walk">步行</button>
+          <button class="mode-tab" data-mode="bike">骑行</button>
+          <button class="mode-tab" data-mode="bus">校园巴士</button>
+        </div>
+        <div class="field">
+          <label>起点</label>
+          <div class="select-wrap">
+            <input id="startInput" list="placeList" placeholder="例如：正门、梅园宿舍" autocomplete="off">
+            <button class="locate-btn" id="swapBtn" title="交换起终点">⇅</button>
+          </div>
+          <button class="text-link" id="useMyLoc">使用我的当前位置</button>
+        </div>
+        <div class="field">
+          <label>终点</label>
+          <input id="endInput" list="placeList" placeholder="例如：第一教学楼、桂园食堂" autocomplete="off">
+        </div>
+        <datalist id="placeList"></datalist>
+
+        <div class="quick-row" id="quickDest"></div>
+
+        <div class="options">
+          <label class="switch">
+            <input type="checkbox" id="optAccess">
+            <span class="switch-ui"></span>
+            <span class="switch-text">无障碍<small>尽量少台阶</small></span>
+          </label>
+        </div>
+
+        <div class="time-row">
+          <span>出发时间</span>
+          <input type="time" id="departTime">
+          <button class="mini-btn" id="nowBtn">现在</button>
+        </div>
+
+        <button class="primary-btn" id="goBtn">开始导航</button>
+      </section>
+
+      <!-- 路线结果 -->
+      <section class="card result" id="resultCard" hidden>
+        <div class="result-head">
+          <div>
+            <div class="result-dest" id="resultDest">—</div>
+            <div class="result-meta" id="resultMeta">—</div>
+          </div>
+          <div class="result-time" id="resultTime">—</div>
+        </div>
+        <div class="badges" id="resultBadges"></div>
+        <button class="nav-start" id="btnNavStart">开始语音导航</button>
+        <button class="share-btn" id="btnShare">分享终点二维码</button>
+      </section>
+
+      <!-- 门禁 / 提示 -->
+      <section class="card" id="gateCard" hidden>
+        <div class="card-title">门禁与开放时间</div>
+        <div id="gateList" class="gate-list"></div>
+      </section>
+
+      <section class="card tips" id="tipCard">
+        <div class="card-title">校园小贴士</div>
+        <!-- 开发者在此填写校园小贴士内容 -->
+        <div class="tip-list" id="tipList"></div>
+      </section>
+    </aside>
+
+    <section class="map-wrap">
+      <div class="map-toolbar">
+        <div class="tabs" id="zoneTabs"></div>
+        <div class="map-actions">
+          <button class="icon-btn" id="btnLocate" title="定位我的位置">◎</button>
+          <button class="icon-btn" id="btnSat" title="切换卫星图">卫</button>
+          <button class="icon-btn" id="zoomIn" title="放大">+</button>
+          <button class="icon-btn" id="zoomOut" title="缩小">−</button>
+          <button class="icon-btn" id="zoomReset" title="回到全图">⤢</button>
+        </div>
+      </div>
+      <div id="map"></div>
+      <div class="nav-hud" id="navHud" hidden>
+        <div class="nav-arrow" id="navArrow">↑</div>
+        <div class="nav-body">
+          <div class="nav-main" id="navMain">—</div>
+          <div class="nav-sub" id="navSub">—</div>
+          <div class="nav-bar"><i id="navProgress"></i></div>
+        </div>
+        <div class="nav-btns">
+          <button class="mini-btn" id="navVoice">语音开</button>
+          <button class="mini-btn" id="navSim">模拟</button>
+          <button class="mini-btn ghost" id="navExit">结束</button>
+        </div>
+      </div>
+      <div class="loc-status" id="locStatus" hidden></div>
+      <div class="map-legend" id="legend">
+        <span><i class="dot teaching"></i>教学楼</span>
+        <span><i class="dot dorm"></i>宿舍</span>
+        <span><i class="dot canteen"></i>食堂</span>
+        <span><i class="dot gate"></i>门禁</span>
+        <span><i class="dot busstop"></i>巴士站</span>
+        <span><i class="line walkdash"></i>步行接驳</span>
+        <span><i class="line busline"></i>巴士线路</span>
+        <span><i class="line offcampus"></i>校外路段</span>
+      </div>
+      <div class="map-hint" id="mapHint">点巴士站点设为终点 · 可拖动缩放</div>
+    </section>
+  </main>
+
+  <div class="modal" id="helpModal" hidden>
+    <div class="modal-box">
+      <button class="modal-close" id="closeHelp">×</button>
+      <h2>三分钟上手</h2>
+      <ol class="help-steps">
+        <li><b>直接搜</b>：顶部输入楼名或「食堂」「宿舍」，点结果就出发。</li>
+        <li><b>选出行方式</b>：步行 / 骑行 / 校园巴士。巴士线路、站点与运营时间取自学校总务后勤部公开信息，到站时间为估算，不含实时车辆位置。</li>
+        <li><b>选起终点</b>：左侧填起点和终点，或直接点击地图上的巴士站；路线默认沿校内道路规划。</li>
+        <li><b>看门禁提醒</b>：出发前会列出要刷卡的门、关闭时间，按提示走就行。</li>
+        <li><b>边走边听</b>：点「开始语音导航」，手机 GPS 会实时定位并逐步播报；没开定位时可用「模拟」试听。</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="modal" id="shareModal" hidden>
+    <div class="modal-box share-box">
+      <button class="modal-close" id="closeShare">×</button>
+      <h2>扫码前往目的地</h2>
+      <div class="share-dest" id="shareDest">—</div>
+      <div class="qr-wrap"><canvas id="shareQr" width="240" height="240"></canvas></div>
+      <p class="share-tip">对方用手机扫码，会直接打开这条路线（起点、终点、出行方式都已带上）。</p>
+      <input class="share-link" id="shareLink" type="text" readonly>
+      <div class="row">
+        <button class="primary" id="copyShare">复制链接</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal img-viewer" id="imgViewer" hidden>
+    <img id="imgViewerPic" alt="介绍图片">
+  </div>
+
+  <div class="modal" id="fbModal" hidden>
+    <div class="modal-box">
+      <button class="modal-close" id="closeFb">×</button>
+      <h2>意见反馈</h2>
+      <p class="fb-tip">路线绕远、地点缺失、功能建议，都可以直接写给我们。</p>
+      <label class="fb-label">类型</label>
+      <div class="fb-types" id="fbTypes">
+        <button type="button" class="fb-type on" data-type="功能建议">功能建议</button>
+        <button type="button" class="fb-type" data-type="路线问题">路线问题</button>
+        <button type="button" class="fb-type" data-type="数据纠错">数据纠错</button>
+        <button type="button" class="fb-type" data-type="其他">其他</button>
+      </div>
+      <label class="fb-label">内容</label>
+      <textarea id="fbText" rows="4" maxlength="500" placeholder="例如：从梅园到工学部主教，路线绕到了校外"></textarea>
+      <label class="fb-label">联系方式（可选）</label>
+      <input id="fbContact" type="text" maxlength="60" placeholder="手机号 / 邮箱 / 微信">
+      <button id="fbSubmit">提交</button>
+      <div id="fbOut" hidden></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+</div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="assets/data.js"></script>
+<script src="assets/graph.js"></script>
+<script src="assets/engine.js"></script>
+<script src="assets/pathnet.js"></script>
+<script src="assets/amap.js"></script>
+<script src="assets/bus.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
