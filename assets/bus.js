@@ -37,14 +37,22 @@ const Bus = (() => {
   /* ---------- 高德路径（经本机转发，失败直连；都没有 Key 时返回 null） ---------- */
   /* ---------- 路段几何（只用内置校内路网；高德接口仅保留在开发者面板） ---------- */
   const pathCache = new Map();
+  let closures = [];
+  function setClosures(list) {
+    closures = Array.isArray(list) ? list : [];
+    pathCache.clear();
+  }
+
   function fallbackPath(a, b, avoidSteps) {
     const blockedGates = PLACES.filter(p => p.gate && p.gate.student === false);
     const k = (avoidSteps ? 'w' : 'b') + ':' + a.lat.toFixed(5) + ',' + a.lng.toFixed(5) + '>' + b.lat.toFixed(5) + ',' + b.lng.toFixed(5)
-      + ':' + blockedGates.map(p => p.id).join(',');
+      + ':' + blockedGates.map(p => p.id).join(',')
+      + ':' + closures.map(c => c.id || `${c.lat},${c.lng},${c.radius}`).join('|');
     if (pathCache.has(k)) return pathCache.get(k);
-    const r = PathNet.route(a, b, { avoidSteps, avoidOff: false, blockedGates });
+    const r = PathNet.route(a, b, { avoidSteps, avoidOff: false, blockedGates, closures });
     const out = r && r.ok
       ? { geometry: r.geometry, meters: r.meters, minutes: r.minutes }
+      : closures.length ? null
       : { geometry: [{ lat: a.lat, lng: a.lng }, { lat: b.lat, lng: b.lng }], meters: Engine.haversine(a, b), minutes: Engine.haversine(a, b) / MAP.walkSpeed };
     pathCache.set(k, out);
     return out;
@@ -52,25 +60,28 @@ const Bus = (() => {
 
   // 接驳步行：高德可用时走高德步行，按实际绘制的折线长度计算，避免与实际画出的线对不上
   async function walkLeg(start, stop) {
-    const r = AmapApi.available() ? await AmapApi.walking(start, stop) : null;
+    const r = !closures.length && AmapApi.available() ? await AmapApi.walking(start, stop) : null;
     if (r && r.geometry.length > 1) {
       const meters = polyLen(r.geometry);
       if (meters > 1) return { geometry: r.geometry, meters };
     }
-    const geometry = fallbackPath(start, stop, true).geometry;
-    return { geometry, meters: polyLen(geometry) };
+    const fallback = fallbackPath(start, stop, true);
+    if (!fallback) return null;
+    return { geometry: fallback.geometry, meters: polyLen(fallback.geometry) };
   }
 
   // 站间行车：高德驾车优先；绕行超过直线 2.2 倍时用校内路网/直线示意
   async function driveSeg(a, b) {
     const straight = Engine.haversine(a, b);
     const limit = Math.max(straight * 2.2, straight + 400);
-    const amap = AmapApi.available() ? await AmapApi.driving(a, b) : null;
+    const amap = !closures.length && AmapApi.available() ? await AmapApi.driving(a, b) : null;
     if (amap && polyLen(amap.geometry) <= limit) {
       return { geometry: amap.geometry, minutes: amap.minutes || null };
     }
     const f = fallbackPath(a, b, false);
+    if (!f) return null;
     if (polyLen(f.geometry) > limit) {
+      if (closures.length) return null;
       return { geometry: [{ lat: a.lat, lng: a.lng }, { lat: b.lat, lng: b.lng }], minutes: null };
     }
     return { geometry: f.geometry, minutes: null };
@@ -166,8 +177,9 @@ const Bus = (() => {
     let best = null;
     cands.slice(0, 8).forEach(c => {
       const f = c.legs[0], l = c.legs[c.legs.length - 1];
-      const w1 = PathNet.route(start, f.L.stopList[f.i], { avoidSteps: true, avoidOff: false, blockedGates: PLACES.filter(p => p.gate && p.gate.student === false) });
-      const w2 = PathNet.route(l.L.stopList[l.j], end, { avoidSteps: true, avoidOff: false, blockedGates: PLACES.filter(p => p.gate && p.gate.student === false) });
+      const w1 = PathNet.route(start, f.L.stopList[f.i], { avoidSteps: true, avoidOff: false, blockedGates: PLACES.filter(p => p.gate && p.gate.student === false), closures });
+      const w2 = PathNet.route(l.L.stopList[l.j], end, { avoidSteps: true, avoidOff: false, blockedGates: PLACES.filter(p => p.gate && p.gate.student === false), closures });
+      if (closures.length && (!w1 || !w1.ok || !w2 || !w2.ok)) return;
       const m1 = w1 && w1.ok ? w1.meters : c.d1;
       const m2 = w2 && w2.ok ? w2.meters : c.d2;
       const rideMin = c.legs.reduce((s, g) => s + g.wait + estRideMinutes(g.rd.meters, g.rd.hops), 0);
@@ -188,6 +200,7 @@ const Bus = (() => {
     }
     // 并行取各段几何，缩短首屏等待
     const segs = await Promise.all(pairs.map(([a, b]) => driveSeg(a, b)));
+    if (segs.some(p => !p)) return null;
 
     const out = [];
     let minutes = 0;
@@ -229,6 +242,7 @@ const Bus = (() => {
 
     const leg1 = await walkLeg(start, boardStop);
     const leg2 = await walkLeg(alightStop, end);
+    if (!leg1 || !leg2) return { ok: false, reason: '封路区域内暂无安全的巴士接驳路线' };
 
     const busGeom = [];
     let amapMinutes = 0;
@@ -237,6 +251,7 @@ const Bus = (() => {
     let rideMeters = 0;
     for (const g of best.legs) {
       const r = await rideGeometry(g.L, g.i, g.rd);
+      if (!r) return { ok: false, reason: '封路区域内暂无安全的巴士行车路线' };
       if (r.minutes == null) allAmap = false;
       else amapMinutes += r.minutes;
       estMinutes += estRideMinutes(g.rd.meters, g.rd.hops);
@@ -296,7 +311,7 @@ const Bus = (() => {
     steps.push({ text: `到达${end.name}`, dist: 0, notes: [] });
 
     const warnings = [];
-    const walkOnly = PathNet.route(start, end, { avoidSteps: false, avoidOff: true, blockedGates: PLACES.filter(p => p.gate && p.gate.student === false) });
+    const walkOnly = PathNet.route(start, end, { avoidSteps: false, avoidOff: true, blockedGates: PLACES.filter(p => p.gate && p.gate.student === false), closures });
     if (walkOnly && walkOnly.ok && walkOnly.minutes < minutes) {
       warnings.push({ level: 'info', text: `直达步行约 ${Math.round(walkOnly.minutes)} 分钟，比坐车更快` });
     }
@@ -318,5 +333,5 @@ const Bus = (() => {
     };
   }
 
-  return { plan, LINES };
+  return { plan, setClosures, LINES };
 })();

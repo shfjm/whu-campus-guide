@@ -118,7 +118,8 @@ const DEV_FILES = {
   busfeed: 'assets/busfeed.json',
   amapkey: 'assets/amapkey.json',
   feedback: 'assets/feedback.json',
-  gateaccess: 'assets/gateaccess.json'
+  gateaccess: 'assets/gateaccess.json',
+  closures: 'assets/closures.json'
 };
 
 /* ---------- 用户建议：主页面提交，dev.html 汇总查看 ---------- */

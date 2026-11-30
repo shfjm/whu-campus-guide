@@ -305,6 +305,15 @@ body.embed .topbar { display: none; }
 .gate-main { font-size: 12px; font-weight: 600; }
 .gate-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; line-height: 1.5; }
 
+/* 修路封路 */
+.closure-list { display: flex; flex-direction: column; gap: 8px; }
+.closure-item {
+  padding: 9px 10px; border-radius: 10px; background: var(--red-bg);
+  border: 1px solid #f0cfcc; font-size: 12px; line-height: 1.5;
+}
+.closure-item b { color: var(--red); }
+.closure-item small { display: block; color: var(--muted); margin-top: 2px; font-size: 10.5px; }
+
 /* 贴士 */
 .tips { background: #fbfaf7; }
 .tip-list { margin: 0; padding-left: 16px; font-size: 11.5px; color: #5c6660; line-height: 1.85; }

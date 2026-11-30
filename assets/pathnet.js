@@ -14,6 +14,19 @@ const PathNet = (() => {
 
   const keyOf = p => p[0].toFixed(6) + ',' + p[1].toFixed(6);
 
+  // 判断道路边是否进入封路圆形区域；使用局部米制投影，适合校内短路段
+  function edgeHitsClosure(a, b, c) {
+    const r = Math.max(5, Number(c.radius) || 40);
+    const kx = 111320 * Math.cos(Number(c.lat) * Math.PI / 180);
+    const ky = 110540;
+    const ax = (a.lng - c.lng) * kx, ay = (a.lat - c.lat) * ky;
+    const bx = (b.lng - c.lng) * kx, by = (b.lat - c.lat) * ky;
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+    return Math.hypot(ax + dx * t, ay + dy * t) <= r;
+  }
+
   function ensure(id, p) {
     if (!nodes[id]) {
       nodes[id] = { lat: p[0], lng: p[1], e: [] };
@@ -71,6 +84,8 @@ const PathNet = (() => {
       if (hit.id && hit.distance <= 60) blocked.add(hit.id);
     });
 
+    const closures = Array.isArray(opts.closures) ? opts.closures : [];
+
     const dist = {}, prev = {};
     Object.keys(nodes).forEach(id => { dist[id] = Infinity; });
     dist[s.id] = 0;
@@ -85,6 +100,7 @@ const PathNet = (() => {
       if (id === e.id) break;
       for (const nb of nodes[id].e) {
         if (blocked.has(nb.to)) continue;
+        if (closures.some(c => edgeHitsClosure(nodes[id], nodes[nb.to], c))) continue;
         let f = FACTOR[nb.hw] || 1.05;
         if (opts.avoidSteps && nb.hw === 'steps') f *= 25;
         // 尽量不在地面横穿八一路：优先走地下通道
@@ -119,6 +135,12 @@ const PathNet = (() => {
     const endPt = { lat: endPlace.lat, lng: endPlace.lng };
     const headIn = Engine.haversine(startPt, geometry[0]);
     const tailIn = Engine.haversine(geometry[geometry.length - 1], endPt);
+    if (closures.some(c => edgeHitsClosure(startPt, geometry[0], c))) {
+      return { ok: false, reason: '起点位于封路区域或接驳道路被封闭' };
+    }
+    if (closures.some(c => edgeHitsClosure(geometry[geometry.length - 1], endPt, c))) {
+      return { ok: false, reason: '终点位于封路区域或接驳道路被封闭' };
+    }
     if (headIn > 3) { geometry.unshift(startPt); meters += headIn; }
     if (tailIn > 3) { geometry.push(endPt); meters += tailIn; }
 

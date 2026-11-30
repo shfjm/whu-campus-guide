@@ -18,6 +18,8 @@
     sat: false
   };
 
+  let activeClosures = [];
+
   /* ---------- 坐标：底图为 GCJ-02，数据按 WGS-84 存储 ---------- */
   const PI = Math.PI, A = 6378245.0, EE = 0.00669342162296594323;
   function outOfChina(lat, lng) {
@@ -85,6 +87,8 @@
   ['zonePane', 'routePane', 'placePane'].forEach((name, i) => {
     map.createPane(name).style.zIndex = 350 + i * 60;
   });
+  map.createPane('closurePane').style.zIndex = 460;
+  const closureLayer = L.layerGroup().addTo(map);
 
   /* ---------- 学部范围 ---------- */
   const zoneLayer = L.layerGroup().addTo(map);
@@ -808,6 +812,7 @@
   /* ---------- 高德路线：Key 由开发者在 dev.html 填入，写入 assets/amapkey.json ---------- */
   /* 步行走 walking、骑行走 bicycling，取不到再退回 walking；Key 由本机服务统一读取 */
   async function fetchAmapPath(a, b, mode) {
+    if (activeClosures.length) return null;   // 高德无法感知自定义封路，统一改走可避让的校内路网
     if (!AmapApi.available()) await AmapApi.check();   // 开发者刚保存 Key 时，下次规划立即生效
     if (!AmapApi.available()) return null;
     if (mode === 'bike') {
@@ -874,7 +879,8 @@
     const pr = PathNet.route(startPlace, endPlace, {
       avoidSteps: accessible,
       avoidOff: strict !== false,
-      blockedGates: PLACES.filter(p => p.gate && p.gate.student === false)
+      blockedGates: PLACES.filter(p => p.gate && p.gate.student === false),
+      closures: activeClosures
     });
     if (!pr || !pr.ok) return pr || { ok: false, reason: '小路网规划失败' };
 
@@ -1176,6 +1182,9 @@
       const pr = buildPathNetResult(state.start, state.end, state.departMin, accessible, strict);
       if (pr && pr.ok) r = pr;
     }
+    if (!r && activeClosures.length) {
+      r = { ok: false, reason: '封路区域内暂无可通行路线，请调整起终点或稍后再试' };
+    }
     if (!r) {
       try {
         const remote = await fetchRemoteRoute(state.start, state.end);
@@ -1198,6 +1207,12 @@
         reason: r.reason || '暂时无法规划路线'
       });
       return;
+    }
+    if (activeClosures.length) {
+      r.warnings = (r.warnings || []).concat([{
+        level: 'warn',
+        text: `已避开 ${activeClosures.length} 处封路区域：${activeClosures.map(c => c.name || '道路施工').join('、')}`
+      }]);
     }
     drawRoute(r);
     renderResult(r);
@@ -1504,7 +1519,7 @@
     });
   }
 
-  /* ---------- 开发者数据：读 assets/placeinfo.json、busfeed.json 与 gateaccess.json ---------- */
+  /* ---------- 开发者数据：读 assets/placeinfo.json、busfeed.json、gateaccess.json 与 closures.json ---------- */
   const placeInfo = {};
   let busFeed = null;
   let gateAccess = {};
@@ -1534,8 +1549,60 @@
     }
   }
 
+  function renderClosureCard() {
+    const card = $('#closureCard');
+    const list = $('#closureList');
+    list.innerHTML = '';
+    card.hidden = !activeClosures.length;
+    activeClosures.forEach(c => {
+      const item = document.createElement('div');
+      item.className = 'closure-item';
+      const title = document.createElement('b');
+      title.textContent = c.name || '道路施工';
+      const detail = document.createElement('small');
+      const period = c.from || c.to ? `${c.from || '即日起'} 至 ${c.to || '另行通知'}` : '持续生效';
+      detail.textContent = `${c.reason || '封闭施工'} · 半径 ${Math.round(c.radius)} 米 · ${period}`;
+      item.appendChild(title);
+      item.appendChild(detail);
+      list.appendChild(item);
+    });
+  }
+
+  function applyClosures(feed) {
+    const rows = Array.isArray(feed) ? feed : feed && Array.isArray(feed.closures) ? feed.closures : [];
+    const now = Date.now();
+    activeClosures = rows.filter(c => {
+      if (!c || !Number.isFinite(c.lat) || !Number.isFinite(c.lng)
+        || Math.abs(c.lat) > 90 || Math.abs(c.lng) > 180) return false;
+      const from = c.from ? new Date(c.from).getTime() : NaN;
+      const to = c.to ? new Date(c.to).getTime() : NaN;
+      if ((c.from && !isFinite(from)) || (c.to && !isFinite(to))) return false;
+      return (!isFinite(from) || from <= now) && (!isFinite(to) || to >= now);
+    }).map(c => {
+      const radius = Number(c.radius);
+      return { ...c, radius: isFinite(radius) ? Math.max(5, Math.min(500, radius)) : 40 };
+    });
+    Bus.setClosures(activeClosures);
+    closureLayer.clearLayers();
+    activeClosures.forEach(c => {
+      const circle = L.circle(gcj(c.lat, c.lng), {
+        pane: 'closurePane', radius: c.radius, color: '#c84b42', weight: 2,
+        dashArray: '6 5', fillColor: '#d9534f', fillOpacity: 0.18
+      }).addTo(closureLayer);
+      const tip = document.createElement('div');
+      tip.textContent = `${c.name || '道路施工'}：${c.reason || '封闭施工'}`;
+      circle.bindTooltip(tip);
+    });
+    renderClosureCard();
+  }
+
+  async function loadClosures() {
+    applyClosures(await fetchDevJson('closures.json'));
+  }
+
   async function loadDevData() {
     await AmapApi.check();
+    await loadClosures();
     applyGateAccess(await fetchDevJson('gateaccess.json'));
     const info = await fetchDevJson('placeinfo.json');
     if (info && typeof info === 'object' && !Array.isArray(info)) {
@@ -1558,9 +1625,11 @@
         renderBusFeed();
       },
       setGateAccess(obj) { applyGateAccess(obj); },
+      setClosures(obj) { applyClosures(obj); if (state.start && state.end) runRoute(); },
       getPlaceInfo() { return placeInfo; },
       getBusFeed() { return busFeed; },
-      getGateAccess() { return gateAccess; }
+      getGateAccess() { return gateAccess; },
+      getClosures() { return activeClosures; }
     };
     const devReady = loadDevData();
     // 巴士数据与高德 Key 都可能被外部更新，每 20 秒重读一次（保存 Key 后无需刷新页面）
