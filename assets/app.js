@@ -1787,6 +1787,266 @@
     }
   }
 
+  /* ---------- 扫码识别（摄像头 / 图片） ---------- */
+  const BIKE_BRANDS = [
+    { id: 'zhiyin', name: '知音出行', re: /知音|zhiyin|zycx/i },
+    { id: 'mangguo', name: '芒果电单车', re: /芒果|mangguo|mango|mgdc/i }
+  ];
+  let qrDetector;
+  let scanStream = null;
+  let scanTimer = null;
+  let scanBusy = false;
+  let jumpTimer = null;
+  let jumpUrl = '';
+
+  async function getQrDetector() {
+    if (qrDetector !== undefined) return qrDetector;
+    qrDetector = null;
+    if ('BarcodeDetector' in window) {
+      try {
+        const formats = await window.BarcodeDetector.getSupportedFormats();
+        if (formats.includes('qr_code')) {
+          qrDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        }
+      } catch (e) { qrDetector = null; }
+    }
+    return qrDetector;
+  }
+
+  async function decodeSource(source, sw, sh) {
+    if (!sw || !sh) return '';
+    const detector = await getQrDetector();
+    if (detector) {
+      try {
+        const found = await detector.detect(source);
+        if (found && found.length && found[0].rawValue) return found[0].rawValue;
+      } catch (e) { /* 降级到 jsQR */ }
+    }
+    if (typeof window.jsQR !== 'function') return '';
+    const max = 960;
+    const scale = Math.min(1, max / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * scale));
+    const h = Math.max(1, Math.round(sh * scale));
+    const cv = $('#scanCanvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(source, 0, 0, w, h);
+    let img;
+    try { img = ctx.getImageData(0, 0, w, h); } catch (e) { return ''; }
+    const res = window.jsQR(img.data, w, h, { inversionAttempts: 'attemptBoth' });
+    return res && res.data ? res.data : '';
+  }
+
+  function setScanStatus(text, isErr) {
+    const el = $('#scanStatus');
+    if (!text) { el.hidden = true; el.textContent = ''; el.className = 'scan-status'; return; }
+    el.hidden = false;
+    el.textContent = text;
+    el.className = 'scan-status' + (isErr ? ' err' : '');
+  }
+
+  function resetScanResult() {
+    cancelJump();
+    $('#scanResult').hidden = true;
+    $('#scanBrand').textContent = '';
+    $('#scanText').textContent = '';
+    $('#scanOpen').hidden = false;
+  }
+
+  function stopCamera() {
+    scanStream = null;
+    if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
+    const v = $('#scanVideo');
+    if (v && v.srcObject) {
+      const tracks = v.srcObject.getTracks();
+      tracks.forEach(t => { try { t.stop(); } catch (e) {} });
+      v.srcObject = null;
+    }
+    if (v) v.hidden = true;
+    $('#scanIdle').hidden = false;
+    $('#scanCamera').textContent = '开启摄像头';
+  }
+
+  function cancelJump() {
+    if (jumpTimer) { clearInterval(jumpTimer); jumpTimer = null; }
+    jumpUrl = '';
+  }
+
+  function scanLoop() {
+    if (!scanStream) return;
+    const v = $('#scanVideo');
+    if (!scanBusy && v.readyState >= 2 && v.videoWidth) {
+      scanBusy = true;
+      decodeSource(v, v.videoWidth, v.videoHeight).then(text => {
+        scanBusy = false;
+        if (!scanStream) return;
+        if (text) { handleScan(text); return; }
+        scanTimer = setTimeout(scanLoop, 220);
+      }).catch(() => {
+        scanBusy = false;
+        if (scanStream) scanTimer = setTimeout(scanLoop, 300);
+      });
+    } else {
+      scanTimer = setTimeout(scanLoop, 220);
+    }
+  }
+
+  async function startCamera() {
+    stopCamera();
+    resetScanResult();
+    setScanStatus('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setScanStatus('当前浏览器不支持摄像头，请点「识别图片」', true);
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+    } catch (e) {
+      setScanStatus(e && e.name === 'NotAllowedError'
+        ? '摄像头权限被拒绝，可改用「识别图片」'
+        : '无法启动摄像头：' + ((e && e.message) || '未知原因') + '。本地请用 http://localhost:8123 打开', true);
+      return;
+    }
+    if ($('#scanModal').hidden) { stream.getTracks().forEach(t => t.stop()); return; }
+    scanStream = stream;
+    const v = $('#scanVideo');
+    v.srcObject = stream;
+    v.hidden = false;
+    $('#scanIdle').hidden = true;
+    $('#scanCamera').textContent = '重新扫描';
+    setScanStatus('将二维码放入取景框内');
+    try { await v.play(); } catch (e) {}
+    scanLoop();
+  }
+
+  async function scanImageFile(file) {
+    stopCamera();
+    resetScanResult();
+    setScanStatus('正在识别图片…');
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      let text = await decodeSource(img, img.naturalWidth, img.naturalHeight);
+      if (!text && Math.max(img.naturalWidth, img.naturalHeight) > 960) {
+        text = await decodeSource(img, img.naturalWidth, img.naturalHeight);
+      }
+      if (!text) {
+        setScanStatus('未识别到二维码，请换一张更清晰、二维码完整的图片；圆形微信小程序码请直接用微信扫一扫', true);
+        return;
+      }
+      handleScan(text);
+    } catch (e) {
+      setScanStatus('图片读取失败，请换一张图片重试', true);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function parseRouteShare(text) {
+    if (!/^(https?|file):\/\//i.test(text)) return null;
+    let url;
+    try { url = new URL(text); } catch (e) { return null; }
+    const q = url.searchParams;
+    const from = q.get('from') || q.get('start') || '';
+    const to = q.get('to') || q.get('end') || '';
+    if (!from && !to) return null;
+    if (!(to && Engine.findPlace(to)) && !(from && Engine.findPlace(from))) return null;
+    return { from, to, mode: q.get('mode') || '' };
+  }
+
+  function recognizeScan(text) {
+    const route = parseRouteShare(text);
+    if (route) return { type: 'route', route };
+    const brand = BIKE_BRANDS.find(b => b.re.test(text));
+    if (brand) return { type: 'bike', brand };
+    return { type: 'text' };
+  }
+
+  function handleScan(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return;
+    const info = recognizeScan(text);
+    if (info.type === 'route') {
+      stopCamera();
+      $('#scanModal').hidden = true;
+      const { from, to, mode } = info.route;
+      applyLink(from, to, mode);
+      const s = from ? Engine.findPlace(from) : state.start;
+      const t = to ? Engine.findPlace(to) : state.end;
+      toast(`已载入分享路线：${(s && s.name) || from} → ${(t && t.name) || to}`);
+      return;
+    }
+    stopCamera();
+    $('#scanResult').hidden = false;
+    $('#scanBrand').textContent = info.type === 'bike'
+      ? `识别到「${info.brand.name}」二维码`
+      : '二维码内容';
+    $('#scanText').textContent = text;
+    const isLink = /^(https?|weixin):\/\//i.test(text);
+    $('#scanOpen').hidden = !isLink;
+    $('#scanOpen').textContent = info.type === 'bike' ? '立即打开小程序' : '打开链接';
+    if (info.type === 'bike' && isLink) {
+      jumpUrl = text;
+      let left = 2;
+      setScanStatus(`已识别「${info.brand.name}」，${left} 秒后打开小程序…`);
+      jumpTimer = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          clearInterval(jumpTimer);
+          jumpTimer = null;
+          location.href = jumpUrl;
+        } else {
+          setScanStatus(`已识别「${info.brand.name}」，${left} 秒后打开小程序…`);
+        }
+      }, 1000);
+    } else if (info.type === 'bike') {
+      setScanStatus('该二维码不是链接，无法直接唤起小程序，请复制内容后在微信中搜索', true);
+    } else {
+      setScanStatus('已识别二维码，可复制内容使用', false);
+    }
+  }
+
+  function copyPlain(text) {
+    const done = () => toast('已复制');
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      document.body.removeChild(ta);
+      toast(ok ? '已复制' : '复制失败，请手动复制');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function openScan() {
+    $('#scanModal').hidden = false;
+    resetScanResult();
+    setScanStatus('');
+    startCamera();
+  }
+
+  function closeScan() {
+    stopCamera();
+    cancelJump();
+    resetScanResult();
+    setScanStatus('');
+    $('#scanModal').hidden = true;
+  }
+
   /* ---------- 意见反馈 ---------- */
   let fbType = '功能建议';
 
@@ -1858,6 +2118,27 @@
       if (e.target === $('#shareModal')) $('#shareModal').hidden = true;
     };
     $('#copyShare').onclick = copyShare;
+    $('#btnScan').onclick = openScan;
+    $('#closeScan').onclick = closeScan;
+    $('#scanModal').onclick = e => {
+      if (e.target === $('#scanModal')) closeScan();
+    };
+    $('#scanCamera').onclick = startCamera;
+    $('#scanFile').onchange = e => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (file) scanImageFile(file);
+    };
+    $('#scanOpen').onclick = () => {
+      if (!jumpUrl) return;
+      cancelJump();
+      location.href = jumpUrl;
+    };
+    $('#scanCopy').onclick = () => {
+      cancelJump();
+      copyPlain($('#scanText').textContent);
+      setScanStatus('内容已复制，可粘贴到微信中使用');
+    };
     $('#btnFeedback').onclick = openFeedback;
     $('#closeFb').onclick = () => { $('#fbModal').hidden = true; };
     $('#fbModal').onclick = e => {
@@ -1875,6 +2156,7 @@
     $('#sheetHandle').onclick = () => document.body.classList.toggle('sheet-min');
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
+      if (!$('#scanModal').hidden) closeScan();
       if (!$('#shareModal').hidden) $('#shareModal').hidden = true;
       if (!$('#fbModal').hidden) $('#fbModal').hidden = true;
       if (!$('#imgViewer').hidden) closeImageViewer();

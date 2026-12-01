@@ -21,6 +21,7 @@
     <div class="topbar-right">
       <div class="clock" id="clock">--:--</div>
       <button class="ghost-btn" id="btnTheme" title="切换深色/浅色">夜间</button>
+      <button class="ghost-btn" id="btnScan">扫码</button>
       <button class="ghost-btn" id="btnFeedback">建议</button>
       <button class="ghost-btn" id="btnHelp">使用说明</button>
     </div>
@@ -164,6 +165,7 @@
         <li><b>选起终点</b>：左侧填起点和终点，或直接点击地图上的巴士站；路线默认沿校内道路规划。</li>
         <li><b>看门禁提醒</b>：出发前会列出要刷卡的门、关闭时间，按提示走就行。</li>
         <li><b>边走边听</b>：点「开始语音导航」，手机 GPS 会实时定位并逐步播报；没开定位时可用「模拟」试听。</li>
+        <li><b>扫码</b>：右上角「扫码」可开摄像头或选图片，识别本项目分享的路线码；扫到知音、芒果电单车码会提示打开对应小程序。</li>
       </ol>
     </div>
   </div>
@@ -184,6 +186,34 @@
 
   <div class="modal img-viewer" id="imgViewer" hidden>
     <img id="imgViewerPic" alt="介绍图片">
+  </div>
+
+  <div class="modal" id="scanModal" hidden>
+    <div class="modal-box scan-box">
+      <button class="modal-close" id="closeScan">×</button>
+      <h2>扫码识别</h2>
+      <div class="scan-stage" id="scanStage">
+        <video id="scanVideo" playsinline muted hidden></video>
+        <canvas id="scanCanvas" hidden></canvas>
+        <div class="scan-frame"></div>
+        <div class="scan-idle" id="scanIdle">摄像头未开启</div>
+      </div>
+      <p class="scan-tip">可识别本项目的路线分享码，以及校内知音、芒果共享电单车二维码。</p>
+      <div class="scan-actions">
+        <button class="primary" id="scanCamera">开启摄像头</button>
+        <label class="scan-upload" for="scanFile">识别图片</label>
+        <input id="scanFile" type="file" accept="image/*" hidden>
+      </div>
+      <div class="scan-status" id="scanStatus" hidden></div>
+      <div class="scan-result" id="scanResult" hidden>
+        <div class="scan-brand" id="scanBrand"></div>
+        <div class="scan-text" id="scanText"></div>
+        <div class="row">
+          <button class="primary" id="scanOpen">打开</button>
+          <button id="scanCopy">复制内容</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="modal" id="fbModal" hidden>
@@ -212,6 +242,7 @@
 
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/qrcode.js"></script>
+<script src="vendor/jsqr.js"></script>
 <script src="assets/data.js"></script>
 <script src="assets/graph.js"></script>
 <script src="assets/engine.js"></script>

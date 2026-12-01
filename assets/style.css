@@ -670,6 +670,14 @@ body.embed .topbar { display: none; }
   .tab { padding: 5px 8px; font-size: 10.5px; }
 }
 
+@media (max-width: 640px) {
+  .topbar { padding: 8px 12px; gap: 8px; }
+  .clock { display: none; }
+  .topbar-right { gap: 6px; }
+  .ghost-btn { padding: 6px 9px; font-size: 11.5px; }
+  .brand-text h1 { font-size: 14.5px; }
+}
+
 /* ---------- 分享二维码 ---------- */
 .share-btn {
   width: 100%; margin-top: 8px; padding: 8px;
@@ -688,6 +696,58 @@ body.embed .topbar { display: none; }
 }
 .share-box .row { margin-top: 10px; }
 .share-box .primary { width: 100%; padding: 9px; }
+
+/* ---------- 扫码识别 ---------- */
+.scan-box { max-width: 400px; }
+.scan-stage {
+  position: relative; width: 100%; aspect-ratio: 4 / 3; margin-top: 4px;
+  border-radius: 12px; overflow: hidden; background: #14201a;
+  display: grid; place-items: center;
+}
+.scan-stage video { width: 100%; height: 100%; object-fit: cover; }
+.scan-stage video[hidden] { display: none; }
+.scan-frame {
+  position: absolute; width: 54%; aspect-ratio: 1; border-radius: 12px;
+  box-shadow: 0 0 0 999px rgba(10, 18, 13, 0.35);
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  pointer-events: none;
+}
+.scan-frame::before, .scan-frame::after {
+  content: ''; position: absolute; width: 18px; height: 18px;
+  border: 3px solid #7dd6a5;
+}
+.scan-frame::before { left: -2px; top: -2px; border-right: 0; border-bottom: 0; border-radius: 10px 0 0 0; }
+.scan-frame::after { right: -2px; bottom: -2px; border-left: 0; border-top: 0; border-radius: 0 0 10px 0; }
+.scan-idle {
+  position: absolute; color: #cfe0d5; font-size: 12.5px; text-align: center;
+  padding: 0 20px; pointer-events: none;
+}
+.scan-tip { font-size: 11.5px; color: var(--muted); line-height: 1.6; margin: 10px 0 0; }
+.scan-actions { display: flex; gap: 8px; margin-top: 10px; }
+.scan-actions .primary { flex: 1 1 auto; padding: 9px; }
+.scan-upload {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  padding: 9px 14px; border: 1px solid var(--line); border-radius: 8px;
+  font-size: 12.5px; color: var(--green-700); cursor: pointer; background: #fbfcfb;
+}
+.scan-upload:hover { background: var(--green-100); }
+.scan-status {
+  margin-top: 10px; padding: 9px 11px; border-radius: 9px; font-size: 12px; line-height: 1.6;
+  background: var(--green-100); color: var(--green-700);
+}
+.scan-status.err { background: var(--red-bg); color: var(--red); }
+.scan-result { margin-top: 10px; }
+.scan-result[hidden] { display: none; }
+.scan-brand { font-size: 13px; font-weight: 600; color: var(--green-700); }
+.scan-text {
+  margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #fbfcfb;
+  border: 1px solid var(--line); font-size: 11.5px; color: var(--muted);
+  word-break: break-all; max-height: 84px; overflow-y: auto;
+}
+.scan-result .row { margin-top: 10px; }
+.scan-result .row button { flex: 1 1 auto; }
+html[data-theme="dark"] .scan-upload { background: #121a15; color: #cfe0d5; }
+html[data-theme="dark"] .scan-text { background: #121a15; }
 
 /* ---------- 介绍图片 ---------- */
 .place-info-imgs {
