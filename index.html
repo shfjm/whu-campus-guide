@@ -151,6 +151,7 @@
           <button class="mini-btn ghost" id="navExit">结束</button>
         </div>
       </div>
+      <button class="nav-recenter" id="navFollow" hidden>继续导航</button>
       <div class="loc-status" id="locStatus" hidden></div>
       <div class="map-legend" id="legend">
         <span><i class="dot teaching"></i>教学楼</span>
@@ -187,7 +188,7 @@
       <h2>扫码前往目的地</h2>
       <div class="share-dest" id="shareDest">—</div>
       <div class="qr-wrap"><canvas id="shareQr" width="240" height="240"></canvas></div>
-      <p class="share-tip">对方用手机扫码，会直接打开这条路线（起点、终点、出行方式都已带上）。</p>
+      <p class="share-tip">二维码只包含终点与出行方式。对方扫码后，会以自己的当前位置为起点规划到该终点。</p>
       <input class="share-link" id="shareLink" type="text" readonly>
       <div class="row">
         <button class="primary" id="copyShare">复制链接</button>

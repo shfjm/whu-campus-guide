@@ -70,6 +70,49 @@ const AmapApi = (() => {
     return out;
   }
 
+  /* 统计折线在校外道路上的长度，用于在多条候选中挑选“尽量走校内”的方案 */
+  function offCampusMeters(pts) {
+    if (typeof Engine === 'undefined' || !Engine.onCampus) return 0;
+    let off = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const seg = Engine.haversine(pts[i - 1], pts[i]);
+      if (!seg) continue;
+      const n = Math.max(1, Math.ceil(seg / 25));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        const lat = pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * t;
+        const lng = pts[i - 1].lng + (pts[i].lng - pts[i - 1].lng) * t;
+        if (!Engine.onCampus(lat, lng)) off += seg / n;
+      }
+    }
+    return off;
+  }
+
+  function toCandidate(p) {
+    if (!p || !p.steps || !p.steps.length) return null;
+    const geometry = [];
+    const steps = [];
+    p.steps.forEach(s => {
+      const seg = decode(s.polyline);
+      seg.forEach(q => {
+        const last = geometry[geometry.length - 1];
+        if (last && Math.abs(last.lat - q.lat) < 1e-9 && Math.abs(last.lng - q.lng) < 1e-9) return;
+        geometry.push(q);
+      });
+      const dist = Math.round(Number(s.distance) || 0);
+      if (!dist) return;
+      const text = String(s.instruction || s.road || '继续前行').replace(/<[^>]+>/g, '');
+      steps.push({ text, dist, geometry: seg });
+    });
+    if (geometry.length < 2) return null;
+    return {
+      meters: Number(p.distance) || 0,
+      minutes: Number(p.duration) ? Number(p.duration) / 60 : 0,
+      geometry, steps,
+      offBucket: Math.round(offCampusMeters(geometry) / 50)   // 50 米内视为同等“校内程度”
+    };
+  }
+
   /* mode: walking | driving | bicycling，返回 { kind, meters, minutes, geometry, steps } 或 null */
   async function request(mode, a, b) {
     const o = gcj(a.lat, a.lng), d = gcj(b.lat, b.lng);
@@ -83,29 +126,23 @@ const AmapApi = (() => {
       const j = await res.json();
       // v3：{ status:'1', route:{paths:[…]} }；v4 骑行：{ errcode:0, data:{paths:[…]} }
       const paths = (j.route && j.route.paths) || (j.data && j.data.paths);
-      const p = paths && paths[0];
-      if (!p || !p.steps || !p.steps.length) return null;
+      if (!paths || !paths.length) return null;
 
-      const geometry = [];
-      const steps = [];
-      p.steps.forEach(s => {
-        const seg = decode(s.polyline);
-        seg.forEach(q => {
-          const last = geometry[geometry.length - 1];
-          if (last && Math.abs(last.lat - q.lat) < 1e-9 && Math.abs(last.lng - q.lng) < 1e-9) return;
-          geometry.push(q);
-        });
-        const dist = Math.round(Number(s.distance) || 0);
-        if (!dist) return;
-        const text = String(s.instruction || s.road || '继续前行').replace(/<[^>]+>/g, '');
-        steps.push({ text, dist, geometry: seg });
+      // 高德会给出多条候选：不取第一条/最短，优先选尽量在校内行驶的方案，其次才比距离
+      const candidates = [];
+      paths.forEach(p => {
+        const c = toCandidate(p);
+        if (c) candidates.push(c);
       });
-      if (geometry.length < 2) return null;
+      if (!candidates.length) return null;
+      candidates.sort((x, y) => x.offBucket - y.offBucket || x.meters - y.meters);
+      const best = candidates[0];
       return {
         kind: mode,
-        meters: Number(p.distance) || 0,
-        minutes: Number(p.duration) ? Number(p.duration) / 60 : 0,
-        geometry, steps
+        meters: best.meters,
+        minutes: best.minutes,
+        geometry: best.geometry,
+        steps: best.steps
       };
     } catch (e) {
       return null;

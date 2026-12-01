@@ -14,6 +14,9 @@
     watchId: null,
     voiceOn: true,
     nav: null,
+    follow: false,   // 导航中地图是否跟随当前位置
+    navPending: false,
+    pendingLocateStart: false,   // 等首次定位后自动补“当前位置”起点
     simTimer: null,
     sat: false
   };
@@ -248,6 +251,12 @@
       const p = projectOnRoute(pos);
       advance(p.along, p.lateral);
     }
+    // 分享码要求“按当前位置出发”：首次定位成功后自动补起点并规划
+    if (state.pendingLocateStart) {
+      state.pendingLocateStart = false;
+      applyCurrentLocationStart();
+      if (state.end) runRoute();
+    }
   }
 
   function startLocate(silent) {
@@ -270,22 +279,46 @@
     );
   }
 
+  function currentLocationPlace() {
+    if (!state.myPos) return null;
+    const near = nearestNode(state.myPos);
+    return {
+      id: 'me', name: '当前位置', type: 'service',
+      lat: state.myPos.lat, lng: state.myPos.lng, node: near.node.id
+    };
+  }
+
+  function applyCurrentLocationStart() {
+    const p = currentLocationPlace();
+    if (!p) return false;
+    state.start = p;
+    $('#startInput').value = '当前位置';
+    buildQuickDest();
+    refreshMarkerState();
+    return true;
+  }
+
+  /* 分享码 / 分享链接：终点已定，按扫码者当前位置作为起点规划 */
+  function planFromCurrentLocation() {
+    if (!state.end) return;
+    if (applyCurrentLocationStart()) {
+      runRoute();
+      toast(`已按当前位置规划到${state.end.name}`);
+      return;
+    }
+    state.pendingLocateStart = true;
+    startLocate();
+    toast(`正在获取定位，将按当前位置规划到${state.end.name}`);
+  }
+
   function useMyLocationAsStart() {
-    if (!state.myPos) {
+    if (!applyCurrentLocationStart()) {
       startLocate();
       toast('正在获取定位，请稍候再点一次');
       return;
     }
-    const near = nearestNode(state.myPos);
-    state.start = {
-      id: 'me', name: '我的位置', type: 'service',
-      lat: state.myPos.lat, lng: state.myPos.lng, node: near.node.id
-    };
-    $('#startInput').value = '我的位置';
-    buildQuickDest();
-    refreshMarkerState();
     runRoute();
-    toast('已用当前位置作为起点');
+    toast('已用当前位置作为起点，开始导航时按实时定位出发');
   }
 
   /* ---------- 语音导航 ---------- */
@@ -420,6 +453,10 @@
       stopNavHeartbeat();
     }
     updateHud();
+    if (state.follow) {
+      const c = followPoint();
+      if (c) navPan(gcj(c.lat, c.lng));
+    }
   }
 
   /* ---------- 屏幕常亮 + 偏航重算 ---------- */
@@ -498,10 +535,10 @@
     offCount = 0;
     const near = nearestNode(state.myPos);
     state.start = {
-      id: 'me', name: '我的位置', type: 'service',
+      id: 'me', name: '当前位置', type: 'service',
       lat: state.myPos.lat, lng: state.myPos.lng, node: near.node.id
     };
-    $('#startInput').value = '我的位置';
+    $('#startInput').value = '当前位置';
     buildQuickDest();
     refreshMarkerState();
     speak('已偏离路线，正在按当前位置重新规划', { cancel: true });
@@ -509,10 +546,71 @@
     if (state.route && state.route.ok) startNav(true);
   }
 
-  function startNav(resume) {
-    if (!state.route || !state.route.ok) { toast('请先规划好路线'); return; }
+  /* 导航视角参考高德：固定导航缩放级，当前位置放在屏幕偏下，前方留出更多视野 */
+  const NAV_ZOOM = 17;
+
+  function followPoint() {
+    const nav = state.nav;
+    if (!nav) return null;
+    // 模拟导航跟随模拟位置，真实导航跟随实时定位
+    return (state.simTimer || !state.myPos) ? pointAt(nav.along) : state.myPos;
+  }
+
+  // 把定位点放到视口下方约 65% 处，返回对应的地图中心
+  function navCenter(latlng, zoom) {
+    const p = map.project(L.latLng(latlng[0], latlng[1]), zoom);
+    const dy = Math.round(map.getSize().y * 0.15);
+    return map.unproject(p.subtract([0, dy]), zoom);
+  }
+
+  // 开始导航 / 继续导航：恢复到固定导航级与偏下视角
+  function navFocus(latlng, animate) {
+    const center = navCenter(latlng, NAV_ZOOM);
+    map.setView(center, NAV_ZOOM, animate ? { animate: true, duration: 0.4 } : undefined);
+  }
+
+  // 导航途中持续跟随：只平移，保留用户当前的缩放级
+  function navPan(latlng) {
+    const center = navCenter(latlng, map.getZoom());
+    map.panTo(center, { animate: true, duration: 0.5, easeLinearity: 0.4 });
+  }
+
+  /* 导航跟随：开始导航时吸附起点并持续跟随定位；拖动地图后暂停，可点「继续导航」恢复 */
+  function setFollow(on) {
+    state.follow = !!on;
+    if (state.follow && state.nav) {
+      const c = followPoint();
+      if (c) navFocus(gcj(c.lat, c.lng), true);   // 恢复同一导航视角
+    }
+    const btn = $('#navFollow');
+    if (btn) btn.hidden = !(state.nav && !state.follow);
+  }
+
+  map.on('dragstart', () => {
+    if (state.nav && state.follow) setFollow(false);
+  });
+
+  async function startNav(resume) {
     if (state.nav) { stopNav(); return; }
+    if (!state.route || !state.route.ok) { toast('请先规划好路线'); return; }
     if (!state.route.geometry) { toast('当前路线缺少路径数据'); return; }
+    if (state.navPending) return;
+
+    // 起点为「当前位置」时，出发前按最新定位重新规划
+    if (!resume && state.start && state.start.id === 'me' && state.myPos) {
+      const moved = Engine.haversine(state.start, state.myPos);
+      state.start = {
+        id: 'me', name: '当前位置', type: 'service',
+        lat: state.myPos.lat, lng: state.myPos.lng, node: state.start.node
+      };
+      $('#startInput').value = '当前位置';
+      if (moved > 25) {
+        state.navPending = true;
+        await runRoute();
+        state.navPending = false;
+        if (!state.route || !state.route.ok) { toast('按当前位置重新规划失败，请稍后再试'); return; }
+      }
+    }
 
     const r = state.route;
     const pts = r.geometry.slice();
@@ -535,6 +633,13 @@
     keepAwake(true);
     keepAliveAudio(true);
     startNavHeartbeat();
+
+    // 吸附到起点（起点为「当前位置」时用实时定位），固定导航缩放级并偏下视角，开启持续跟随
+    state.follow = true;
+    if ($('#navFollow')) $('#navFollow').hidden = true;
+    const c0 = (state.start && state.start.id === 'me' && state.myPos) ? state.myPos : pts[0];
+    navFocus(gcj(c0.lat, c0.lng), true);
+
     if (!resume && window.innerWidth <= 900) {
       toast('已开启后台保活：切到后台也能继续播报，尽量别关闭页面');
     }
@@ -573,7 +678,9 @@
     offCount = 0;
     if (!state.nav) return;
     state.nav = null;
+    state.follow = false;
     $('#navHud').hidden = true;
+    if ($('#navFollow')) $('#navFollow').hidden = true;
     $('#btnNavStart').textContent = '开始语音导航';
     if (!silent) speak('已结束导航', { cancel: true });
   }
@@ -1400,7 +1507,8 @@
       }
     };
     $('#useMyLoc').onclick = useMyLocationAsStart;
-    $('#btnNavStart').onclick = startNav;
+    $('#btnNavStart').onclick = () => startNav(false);
+    $('#navFollow').onclick = () => setFollow(true);
     $('#navExit').onclick = () => stopNav();
     $('#navSim').onclick = toggleSim;
     $('#navVoice').onclick = () => {
@@ -1734,8 +1842,8 @@
     const base = location.protocol === 'file:'
       ? location.href.split('?')[0]
       : location.origin + location.pathname;
+    // 只分享终点：对方扫码后以自己的当前位置为起点
     const q = new URLSearchParams();
-    if (state.start) q.set('from', state.start.name);
     if (state.end) q.set('to', state.end.name);
     q.set('mode', state.mode);
     return base + '?' + q.toString();
@@ -1762,9 +1870,9 @@
   }
 
   function openShare() {
-    if (!state.start || !state.end) { toast('请先选择起点和终点'); return; }
+    if (!state.end) { toast('请先选择终点'); return; }
     const link = shareLink();
-    $('#shareDest').textContent = `${state.start.name} → ${state.end.name} · ${MODE_CN[state.mode] || ''}`;
+    $('#shareDest').textContent = `终点：${state.end.name} · ${MODE_CN[state.mode] || ''}`;
     $('#shareLink').value = link;
     try { drawShareQr(link); } catch (e) { /* 二维码失败时仍可复制链接 */ }
     $('#shareModal').hidden = false;
@@ -1955,8 +2063,7 @@
     const q = url.searchParams;
     const from = q.get('from') || q.get('start') || '';
     const to = q.get('to') || q.get('end') || '';
-    if (!from && !to) return null;
-    if (!(to && Engine.findPlace(to)) && !(from && Engine.findPlace(from))) return null;
+    if (!to || !Engine.findPlace(to)) return null;   // 分享码必须带可识别的终点
     return { from, to, mode: q.get('mode') || '' };
   }
 
@@ -1975,11 +2082,10 @@
     if (info.type === 'route') {
       stopCamera();
       $('#scanModal').hidden = true;
-      const { from, to, mode } = info.route;
-      applyLink(from, to, mode);
-      const s = from ? Engine.findPlace(from) : state.start;
-      const t = to ? Engine.findPlace(to) : state.end;
-      toast(`已载入分享路线：${(s && s.name) || from} → ${(t && t.name) || to}`);
+      const { to, mode } = info.route;
+      if (mode) setMode(mode);
+      setEnd(Engine.findPlace(to));
+      planFromCurrentLocation();   // 扫码者当前位置作为起点
       return;
     }
     stopCamera();
@@ -2160,13 +2266,63 @@
     };
     $('#fbSubmit').onclick = submitFeedback;
     $('#imgViewer').onclick = closeImageViewer;
-    $('#sheetHandle').onclick = () => document.body.classList.toggle('sheet-min');
+    bindSheetDrag();
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
       if (!$('#scanModal').hidden) closeScan();
       if (!$('#shareModal').hidden) $('#shareModal').hidden = true;
       if (!$('#fbModal').hidden) $('#fbModal').hidden = true;
       if (!$('#imgViewer').hidden) closeImageViewer();
+    });
+  }
+
+  /* ---------- 小屏底部抽屉：点击切换 + 上下拖拽折叠 ---------- */
+  function bindSheetDrag() {
+    const handle = $('#sheetHandle');
+    const panel = document.querySelector('.panel');
+    if (!handle || !panel) return;
+    const MIN_H = 126;
+    const maxH = () => Math.round(window.innerHeight * 0.58);
+    let startY = null, startH = 0, dragging = false, suppressClick = false;
+
+    handle.addEventListener('pointerdown', e => {
+      if (window.innerWidth > 900) return;
+      startY = e.clientY;
+      startH = panel.getBoundingClientRect().height;
+      dragging = false;
+      panel.style.transition = 'none';
+      try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+
+    handle.addEventListener('pointermove', e => {
+      if (startY == null) return;
+      const dy = e.clientY - startY;
+      if (Math.abs(dy) > 4) dragging = true;
+      panel.style.height = Math.max(MIN_H, Math.min(maxH(), startH - dy)) + 'px';
+    });
+
+    const finish = e => {
+      if (startY == null) return;
+      const dy = e.clientY - startY;
+      const h = panel.getBoundingClientRect().height;
+      startY = null;
+      if (!dragging) {   // 没拖动就交给 click 切换
+        panel.style.transition = '';
+        panel.style.height = '';
+        return;
+      }
+      if (dy > 70) document.body.classList.add('sheet-min');
+      else if (dy < -70) document.body.classList.remove('sheet-min');
+      else document.body.classList.toggle('sheet-min', h < (MIN_H + maxH()) / 2);
+      requestAnimationFrame(() => { panel.style.transition = ''; panel.style.height = ''; });
+      suppressClick = true;   // 拖拽已决定折叠状态，忽略随后补发的 click
+    };
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+
+    handle.addEventListener('click', () => {
+      if (suppressClick) { suppressClick = false; return; }
+      document.body.classList.toggle('sheet-min');
     });
   }
 
@@ -2189,19 +2345,20 @@
     }
     $('#navVoice').classList.add('on');
 
-    // 首屏即用：优先用 URL / 宿主传入的起终点，否则默认「正门 → 梅园宿舍」
+    // 默认不预填起终点；仅当 URL / 宿主传入时使用
     const params = readLinkParams();
     const fromPlace = params.from ? Engine.findPlace(params.from) : null;
     const toPlace = params.to ? Engine.findPlace(params.to) : null;
-    state.start = fromPlace || Engine.findPlace('正门');
-    setEnd(toPlace || Engine.findPlace('梅园宿舍'));
+    state.start = fromPlace || null;
+    setEnd(toPlace || null);
     if (params.mode) setMode(params.mode);
-    $('#startInput').value = state.start.name;
+    $('#startInput').value = state.start ? state.start.name : '';
     buildQuickDest();
     bindHostBridge();
     loadPathNet();
     buildBusStops();
-    runRoute();
+    if (state.start && state.end) runRoute();
+    else if (state.end) planFromCurrentLocation();   // 分享链接只有终点：按当前位置规划
     renderSearch();
     applyZoomDetail();
   }
