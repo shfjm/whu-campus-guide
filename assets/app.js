@@ -2112,6 +2112,13 @@
     $('#btnTheme').onclick = () => {
       setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     };
+    let seenVersion = '';
+    try { seenVersion = localStorage.getItem('navSeenVersion') || ''; } catch (e) {}
+    if (seenVersion !== APP_VERSION) $('#updateCard').hidden = false;
+    $('#updateClose').onclick = () => {
+      $('#updateCard').hidden = true;
+      try { localStorage.setItem('navSeenVersion', APP_VERSION); } catch (e) {}
+    };
     $('#btnShare').onclick = openShare;
     $('#closeShare').onclick = () => { $('#shareModal').hidden = true; };
     $('#shareModal').onclick = e => {

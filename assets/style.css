@@ -678,6 +678,27 @@ body.embed .topbar { display: none; }
   .brand-text h1 { font-size: 14.5px; }
 }
 
+/* ---------- 版本更新公告 ---------- */
+.update-card {
+  background: linear-gradient(135deg, #fff8f0, #fdf0f3);
+  border: 1px solid #f0d9c9;
+}
+.update-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.update-tag {
+  font-size: 11px; font-weight: 700; color: #a3542e;
+  background: #fbe6d4; padding: 3px 9px; border-radius: 999px;
+}
+.update-close {
+  border: none; background: transparent; color: #a98d7c;
+  font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px;
+}
+.update-body { margin-top: 8px; font-size: 12px; line-height: 1.7; color: #5d4a3f; }
+.update-body b { color: #8f3f22; }
+html[data-theme="dark"] .update-card { background: #2a211b; border-color: #4a372b; }
+html[data-theme="dark"] .update-body { color: #d8c7ba; }
+html[data-theme="dark"] .update-body b { color: #f0b189; }
+html[data-theme="dark"] .update-tag { background: #4a3323; color: #f0b189; }
+
 /* ---------- 分享二维码 ---------- */
 .share-btn {
   width: 100%; margin-top: 8px; padding: 8px;

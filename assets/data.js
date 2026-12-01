@@ -53,7 +53,7 @@ const LANDMARKS = [
    type: teaching | dorm | canteen | gate | library | sports | service
    node: 接驳的路网节点（见 graph.js）
    alias: 搜索别名 */
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 const PLACES = [
   /* ===== 文理学部 · 门禁 ===== */

@@ -30,6 +30,17 @@
   <main class="layout">
     <aside class="panel">
       <button class="sheet-handle" id="sheetHandle" title="展开/收起面板"><span></span></button>
+      <!-- 版本更新公告 -->
+      <section class="card update-card" id="updateCard" hidden>
+        <div class="update-head">
+          <span class="update-tag">v1.2.0 新功能</span>
+          <button class="update-close" id="updateClose" title="关闭更新公告">×</button>
+        </div>
+        <div class="update-body">
+          <b>扫码识别</b>：直接扫或识别图片，载入路线分享码；识别知音、芒果电单车后跳转对应小程序。<br>
+          <b>修路封路</b>：接入施工区域后，步行、骑行和巴士自动绕行，并提示封闭路段。
+        </div>
+      </section>
       <!-- 搜索 -->
       <section class="card search-card">
         <div class="search-box">
