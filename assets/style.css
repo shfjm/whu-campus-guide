@@ -867,8 +867,8 @@ html[data-theme="dark"] .scan-text { background: #121a15; }
   }
   .nav-hud { top: 62px; bottom: auto; flex-wrap: wrap; row-gap: 5px; }
   .nav-hud .nav-btns { flex: 1 1 100%; justify-content: flex-end; }
-  .nav-recenter { top: 202px; right: 10px; bottom: auto; }
-  .loc-status { top: 168px; bottom: auto; }
+  .nav-recenter { top: 218px; right: 10px; bottom: auto; }
+  .loc-status { top: 184px; bottom: auto; }
   .map-legend { bottom: calc(58vh + 12px); }
   body.sheet-min .map-legend { bottom: 140px; }
   .map-hint { display: none; }

@@ -22,6 +22,7 @@
     headingBound: false,
     gpsHeading: null,
     gpsHeadingAt: 0,
+    mapBearing: 0,               // 地图旋转角（0 = 正北朝上）
     simTimer: null,
     sat: false
   };
@@ -68,7 +69,11 @@
     zoomControl: false,
     minZoom: 13,
     maxZoom: MAX_ZOOM,
-    attributionControl: true
+    attributionControl: true,
+    rotate: true,          // 导航时可旋转地图（车头朝上）
+    bearing: 0,
+    touchRotate: false,
+    rotateControl: false
   }).setView(MAP.center, MAP.zoom);
 
   const TILE_OPTS = {
@@ -92,9 +97,12 @@
     attribution: '影像 © 高德地图'
   });
 
-  ['zonePane', 'routePane', 'placePane'].forEach((name, i) => {
-    map.createPane(name).style.zIndex = 350 + i * 60;
+  // 随地图旋转的图层放进 rotatePane；文字/标记仍留在不旋转的图层
+  const rotHost = map.getPane('rotatePane');
+  ['zonePane', 'routePane'].forEach((name, i) => {
+    map.createPane(name, rotHost).style.zIndex = 350 + i * 60;
   });
+  map.createPane('placePane').style.zIndex = 470;
   map.createPane('closurePane').style.zIndex = 460;
   const closureLayer = L.layerGroup().addTo(map);
 
@@ -252,6 +260,8 @@
     }
     if (deg == null) deg = routeDeg;
     if (deg == null) return;
+    // 地图旋转后，屏幕上的箭头角度要扣掉地图 bearing
+    deg = (deg - (state.mapBearing || 0) + 360) % 360;
     setLocHeading(deg, !!fromDevice);
   }
 
@@ -581,6 +591,8 @@
     }
     updateHud();
     updateTraveled();
+    // 车头朝上：把前方路线转到屏幕正上方
+    updateMapBearing(bearingDeg(pointAt(nav.along), pointAt(Math.min(nav.along + 18, nav.total))));
     // 朝向优先级：手机罗盘 → 近期 GPS 航向 → 前方路线方向
     applyLocHeading(bearingDeg(pointAt(nav.along), pointAt(Math.min(nav.along + 12, nav.total))));
     if (state.follow) {
@@ -679,6 +691,16 @@
   /* 导航视角参考高德：固定导航缩放级，当前位置放在屏幕偏下，前方留出更多视野 */
   const NAV_ZOOM = 17;
 
+  // 车头朝上：把前方路线方向转到屏幕正北，过渡平滑
+  function updateMapBearing(target, instant) {
+    if (!map || typeof map.setBearing !== 'function') return;
+    const from = state.mapBearing || 0;
+    let delta = ((target - from + 540) % 360) - 180;
+    const next = instant ? ((target % 360) + 360) % 360 : (from + delta * 0.35 + 360) % 360;
+    state.mapBearing = next;
+    map.setBearing((360 - next) % 360);
+  }
+
   function followPoint() {
     const nav = state.nav;
     if (!nav) return null;
@@ -690,7 +712,9 @@
   function navCenter(latlng, zoom) {
     const p = map.project(L.latLng(latlng[0], latlng[1]), zoom);
     const dy = Math.round(map.getSize().y * 0.15);
-    return map.unproject(p.subtract([0, dy]), zoom);
+    // 屏幕下方在旋转后的地图里对应 bearing+180 方向
+    const b = (state.mapBearing || 0) * Math.PI / 180;
+    return map.unproject(p.add([Math.sin(b) * dy, -Math.cos(b) * dy]), zoom);
   }
 
   let panRaf = 0, panTarget = null;
@@ -793,6 +817,7 @@
     state.follow = true;
     if ($('#navFollow')) $('#navFollow').hidden = true;
     const c0 = (state.start && state.start.id === 'me' && state.myPos) ? state.myPos : pts[0];
+    updateMapBearing(bearingDeg(pts[0], pointAt(Math.min(18, state.nav.total))), true);
     navFocus(gcj(c0.lat, c0.lng), true);
 
     // 已走路段图层（灰色覆盖）
@@ -847,6 +872,7 @@
     if (traveledLine) { map.removeLayer(traveledLine); traveledLine = null; traveledAt = -1; }
     document.body.classList.remove('nav-on');
     if ($('#navSummary')) $('#navSummary').hidden = true;
+    updateMapBearing(0, true);   // 结束导航恢复正北朝上
     $('#navHud').hidden = true;
     if ($('#navFollow')) $('#navFollow').hidden = true;
     if (!silent) speak('已结束导航', { cancel: true });
