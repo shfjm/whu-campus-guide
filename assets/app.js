@@ -18,6 +18,10 @@
     navPending: false,
     pendingLocateStart: false,   // 等首次定位后自动补“当前位置”起点
     lastFix: null,
+    deviceHeading: null,         // 手机罗盘朝向
+    headingBound: false,
+    gpsHeading: null,
+    gpsHeadingAt: 0,
     simTimer: null,
     sat: false
   };
@@ -225,12 +229,57 @@
     el.classList.toggle('warn', !!warn);
   }
 
-  // 使用者图标朝向：箭头随行进方向旋转
-  function setLocHeading(deg) {
+  // 使用者图标朝向：箭头旋转到指定角度
+  function setLocHeading(deg, instant) {
     if (!locMarker || deg == null || !Number.isFinite(deg)) return;
     const el = locMarker.getElement();
     const dot = el && el.querySelector('.loc-dot');
-    if (dot) dot.style.transform = `rotate(${deg}deg)`;
+    if (!dot) return;
+    dot.style.transition = instant ? 'none' : '';
+    dot.style.transform = `rotate(${deg}deg)`;
+  }
+
+  /* 手机朝向（罗盘）：箭头指向手机朝向；无罗盘时退回 GPS 航向/路线方向 */
+  function smoothAngle(prev, next, k) {
+    const delta = ((next - prev + 540) % 360) - 180;
+    return (prev + delta * k + 360) % 360;
+  }
+
+  function applyLocHeading(routeDeg, fromDevice) {
+    let deg = state.deviceHeading;
+    if (deg == null && state.gpsHeading != null && Date.now() - state.gpsHeadingAt < 15000) {
+      deg = state.gpsHeading;
+    }
+    if (deg == null) deg = routeDeg;
+    if (deg == null) return;
+    setLocHeading(deg, !!fromDevice);
+  }
+
+  function onOrient(e) {
+    let h = null;
+    if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;
+    else if ((e.absolute === true || e.type === 'deviceorientationabsolute') && typeof e.alpha === 'number') {
+      h = 360 - e.alpha;
+    }
+    if (h == null || !Number.isFinite(h)) return;
+    const screenAngle = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    h = (h + Number(screenAngle) + 360) % 360;
+    state.deviceHeading = state.deviceHeading == null ? h : smoothAngle(state.deviceHeading, h, 0.2);
+    applyLocHeading(null, true);
+  }
+
+  // 需要在用户手势里调用（iOS 13+ 要求授权）
+  function enableDeviceHeading() {
+    if (state.headingBound) return;
+    const DOE = window.DeviceOrientationEvent;
+    if (!DOE) return;
+    state.headingBound = true;
+    window.addEventListener('deviceorientationabsolute', onOrient, true);
+    window.addEventListener('deviceorientation', onOrient, true);
+    // iOS 需要显式授权；桌面/安卓没有该接口，直接忽略
+    if (typeof DOE.requestPermission === 'function') {
+      try { DOE.requestPermission().catch(() => {}); } catch (e) {}
+    }
   }
 
   function setMyPos(pos) {
@@ -260,7 +309,11 @@
     } else if (!prevFix) {
       state.lastFix = { lat: pos.lat, lng: pos.lng };
     }
-    if (!state.nav && heading != null) setLocHeading(heading);
+    if (heading != null) {
+      state.gpsHeading = heading;
+      state.gpsHeadingAt = Date.now();
+    }
+    applyLocHeading(null);
 
     const near = nearestNode(pos);
     const accText = pos.accuracy && pos.accuracy > 5
@@ -528,8 +581,8 @@
     }
     updateHud();
     updateTraveled();
-    // 导航中箭头对齐前方路线方向
-    setLocHeading(bearingDeg(pointAt(nav.along), pointAt(Math.min(nav.along + 12, nav.total))));
+    // 朝向优先级：手机罗盘 → 近期 GPS 航向 → 前方路线方向
+    applyLocHeading(bearingDeg(pointAt(nav.along), pointAt(Math.min(nav.along + 12, nav.total))));
     if (state.follow) {
       const c = followPoint();
       if (c) navPan(gcj(c.lat, c.lng));
@@ -1596,6 +1649,7 @@
     };
     // 「开始导航」= 规划 + 直接进入语音导航
     $('#goBtn').onclick = async () => {
+      enableDeviceHeading();
       await runRoute();
       if (state.route && state.route.ok && !state.nav) startNav(false);
     };
@@ -1617,6 +1671,7 @@
     };
 
     $('#btnLocate').onclick = () => {
+      enableDeviceHeading();
       if (state.myPos) {
         map.setView(gcj(state.myPos.lat, state.myPos.lng), Math.max(map.getZoom(), 17));
         locStatus(`已定位 · 精度 ±${Math.round(state.myPos.accuracy || 0)} 米`);
@@ -1624,7 +1679,7 @@
         startLocate();
       }
     };
-    $('#useMyLoc').onclick = useMyLocationAsStart;
+    $('#useMyLoc').onclick = () => { enableDeviceHeading(); useMyLocationAsStart(); };
     $('#navFollow').onclick = () => setFollow(true);
     $('#navExit').onclick = () => stopNav();
     $('#navSim').onclick = toggleSim;
