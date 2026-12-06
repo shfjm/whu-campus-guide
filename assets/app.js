@@ -684,7 +684,7 @@
     buildQuickDest();
     refreshMarkerState();
     speak('已偏离路线，正在按当前位置重新规划', { cancel: true });
-    await runRoute();
+    await runRoute({ fit: false });
     if (state.route && state.route.ok) startNav(true);
   }
 
@@ -782,7 +782,7 @@
       $('#startInput').value = '当前位置';
       if (moved > 25) {
         state.navPending = true;
-        await runRoute();
+        await runRoute({ fit: false });
         state.navPending = false;
         if (!state.route || !state.route.ok) { toast('按当前位置重新规划失败，请稍后再试'); return; }
       }
@@ -818,7 +818,8 @@
     if ($('#navFollow')) $('#navFollow').hidden = true;
     const c0 = (state.start && state.start.id === 'me' && state.myPos) ? state.myPos : pts[0];
     updateMapBearing(bearingDeg(pts[0], pointAt(Math.min(18, state.nav.total))), true);
-    navFocus(gcj(c0.lat, c0.lng), true);
+    if (typeof map.stop === 'function') map.stop();   // 取消路线 fitBounds 动画，确保吸附生效
+    navFocus(gcj(c0.lat, c0.lng), false);             // 立即吸附到起点，不做补间
 
     // 已走路段图层（灰色覆盖）
     if (traveledLine) { map.removeLayer(traveledLine); traveledLine = null; }
@@ -1442,7 +1443,8 @@
     });
   }
 
-  async function runRoute() {
+  async function runRoute(opts) {
+    const fitView = !(opts && opts.fit === false);
     if (!state.start || !state.end) { toast('请先选择起点和终点'); return; }
     if (state.nav) stopNav(true);
 
@@ -1514,7 +1516,7 @@
         text: `已避开 ${activeClosures.length} 处封路区域：${activeClosures.map(c => c.name || '道路施工').join('、')}`
       }]);
     }
-    drawRoute(r);
+    drawRoute(r, fitView);
     renderResult(r);
     postToHost('campusnav.result', {
       ok: true, from: state.start.name, to: state.end.name, mode: state.mode,
@@ -1676,7 +1678,7 @@
     // 「开始导航」= 规划 + 直接进入语音导航
     $('#goBtn').onclick = async () => {
       enableDeviceHeading();
-      await runRoute();
+      await runRoute({ fit: false });
       if (state.route && state.route.ok && !state.nav) startNav(false);
     };
 
