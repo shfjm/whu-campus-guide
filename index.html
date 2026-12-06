@@ -105,7 +105,6 @@
           <div class="result-time" id="resultTime">—</div>
         </div>
         <div class="badges" id="resultBadges"></div>
-        <button class="nav-start" id="btnNavStart">开始语音导航</button>
         <button class="share-btn" id="btnShare">分享终点二维码</button>
       </section>
 
@@ -145,6 +144,10 @@
         <div class="nav-body">
           <div class="nav-main" id="navMain">—</div>
           <div class="nav-sub" id="navSub">—</div>
+          <div class="nav-meta">
+            <span id="navRemain">剩余 —</span>
+            <span id="navEta">— 到达</span>
+          </div>
           <div class="nav-bar"><i id="navProgress"></i></div>
         </div>
         <div class="nav-btns">
@@ -154,6 +157,7 @@
         </div>
       </div>
       <button class="nav-recenter" id="navFollow" hidden>继续导航</button>
+      <div class="nav-summary" id="navSummary" hidden><span id="navSummaryText">—</span></div>
       <div class="loc-status" id="locStatus" hidden></div>
       <div class="map-legend" id="legend">
         <span><i class="dot teaching"></i>教学楼</span>
@@ -178,7 +182,7 @@
         <li><b>选出行方式</b>：步行 / 骑行 / 校园巴士。巴士线路、站点与运营时间取自学校总务后勤部公开信息，到站时间为估算，不含实时车辆位置。</li>
         <li><b>选起终点</b>：左侧填起点和终点，或直接点击地图上的巴士站；路线默认沿校内道路规划。</li>
         <li><b>看门禁提醒</b>：出发前会列出要刷卡的门、关闭时间，按提示走就行。</li>
-        <li><b>边走边听</b>：点「开始语音导航」，手机 GPS 会实时定位并逐步播报；没开定位时可用「模拟」试听。</li>
+        <li><b>边走边听</b>：点「开始导航」即进入语音导航，手机 GPS 会实时定位并逐步播报；没开定位时可用「模拟」试听。</li>
         <li><b>扫码</b>：右上角「扫码」可开摄像头或选图片，识别本项目分享的终点码后按你的当前位置规划；扫到知音、芒果电单车码会提示打开对应小程序。</li>
       </ol>
     </div>

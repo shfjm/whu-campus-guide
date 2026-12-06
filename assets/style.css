@@ -529,17 +529,26 @@ body.embed .topbar { display: none; }
 
 /* ---------- GPS 定位 ---------- */
 .loc-dot {
-  position: absolute; left: -9px; top: -9px; width: 18px; height: 18px;
+  position: absolute; left: -15px; top: -15px; width: 30px; height: 30px;
+  transform-origin: 50% 50%; transition: transform .35s linear;
 }
 .loc-dot::before {
-  content: ""; position: absolute; inset: 0; border-radius: 50%;
-  background: rgba(47,111,176,0.25);
+  content: ""; position: absolute; inset: 2px; border-radius: 50%;
+  background: rgba(47,111,176,0.22);
   animation: pulse 2s ease-out infinite;
 }
 .loc-dot span {
-  position: absolute; inset: 4px; border-radius: 50%;
+  position: absolute; inset: 8px; border-radius: 50%;
   background: #2f6fb0; border: 2px solid #fff;
   box-shadow: 0 1px 6px rgba(0,0,0,0.35);
+}
+/* 朝向箭头：从定位点指向前进方向的锥形箭头，随航向旋转 */
+.loc-dot::after {
+  content: ""; position: absolute; left: 50%; bottom: 50%;
+  width: 14px; height: 24px; transform: translateX(-50%);
+  background: linear-gradient(180deg, #2f6fb0 0%, rgba(47,111,176,0.55) 70%, rgba(47,111,176,0.15) 100%);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  filter: drop-shadow(0 2px 2px rgba(0,0,0,0.22));
 }
 @keyframes pulse {
   0% { transform: scale(0.7); opacity: 0.9; }
@@ -572,7 +581,18 @@ body.embed .topbar { display: none; }
   font-size: 13.5px; font-weight: 600; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis;
 }
-.nav-sub { font-size: 11px; color: #b9cbbf; margin-top: 2px; }
+.nav-sub {
+  font-size: 11px; color: #b9cbbf; margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.nav-meta {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  margin-top: 3px; font-size: 10.5px; color: #9fb3a6;
+}
+.nav-meta #navRemain {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.nav-meta #navEta { flex: 0 0 auto; color: #d9e6dd; }
 .nav-bar {
   height: 3px; background: rgba(255,255,255,0.15); border-radius: 2px;
   margin-top: 6px; overflow: hidden;
@@ -599,6 +619,17 @@ body.embed .topbar { display: none; }
 }
 .nav-recenter[hidden] { display: none; }
 .nav-recenter:hover { background: var(--green-500); }
+
+/* 导航中的起终点信息条（替代下边栏） */
+.nav-summary {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 7;
+  max-width: calc(100% - 24px); padding: 9px 15px; border-radius: 999px;
+  background: rgba(31,58,43,0.95); color: #fff; font-size: 12px; line-height: 1.4;
+  text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 8px 22px rgba(0,0,0,0.3); pointer-events: none;
+}
+.nav-summary[hidden] { display: none; }
+@media (min-width: 901px) { .nav-summary { display: none !important; } }
 
 /* ---------- 搜索 ---------- */
 .search-card { padding: 12px; }
@@ -819,10 +850,25 @@ html[data-theme="dark"] .scan-text { background: #121a15; }
     transition: height .22s ease;
   }
   body.sheet-min .panel { height: 126px; }
-  .sheet-handle { display: block; }
-  .nav-hud { top: 62px; bottom: auto; }
-  .nav-recenter { top: 184px; right: 10px; bottom: auto; }
-  .loc-status { top: 148px; bottom: auto; }
+  /* 导航中：下边栏完全收起，底部只保留起终点信息条 */
+  body.nav-on .panel {
+    height: 0 !important; padding: 0; border-top: none;
+    overflow: hidden; box-shadow: none;
+  }
+  body.nav-on .map-legend { bottom: 84px; }
+  .nav-summary { bottom: calc(18px + env(safe-area-inset-bottom)); }
+  /* 面板滚动时把手始终吸顶，任意位置都能折叠 */
+  .sheet-handle {
+    display: block; position: sticky; top: 0; z-index: 9;
+    height: auto; padding: 9px 12px 5px; margin: -8px -12px 3px;
+    width: calc(100% + 24px); background: var(--paper);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 6px 10px -10px rgba(0,0,0,0.35);
+  }
+  .nav-hud { top: 62px; bottom: auto; flex-wrap: wrap; row-gap: 5px; }
+  .nav-hud .nav-btns { flex: 1 1 100%; justify-content: flex-end; }
+  .nav-recenter { top: 202px; right: 10px; bottom: auto; }
+  .loc-status { top: 168px; bottom: auto; }
   .map-legend { bottom: calc(58vh + 12px); }
   body.sheet-min .map-legend { bottom: 140px; }
   .map-hint { display: none; }

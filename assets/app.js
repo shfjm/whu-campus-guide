@@ -17,6 +17,7 @@
     follow: false,   // 导航中地图是否跟随当前位置
     navPending: false,
     pendingLocateStart: false,   // 等首次定位后自动补“当前位置”起点
+    lastFix: null,
     simTimer: null,
     sat: false
   };
@@ -224,6 +225,14 @@
     el.classList.toggle('warn', !!warn);
   }
 
+  // 使用者图标朝向：箭头随行进方向旋转
+  function setLocHeading(deg) {
+    if (!locMarker || deg == null || !Number.isFinite(deg)) return;
+    const el = locMarker.getElement();
+    const dot = el && el.querySelector('.loc-dot');
+    if (dot) dot.style.transform = `rotate(${deg}deg)`;
+  }
+
   function setMyPos(pos) {
     state.myPos = pos;
     state.lastPosAt = Date.now();
@@ -242,6 +251,17 @@
       locMarker.setLatLng(ll);
       locCircle.setLatLng(ll).setRadius(Math.max(pos.accuracy || 25, 15));
     }
+    // 朝向箭头：优先用 GPS 航向，否则用两次定位的位移推算
+    let heading = Number.isFinite(pos.heading) && !Number.isNaN(pos.heading) ? pos.heading : null;
+    const prevFix = state.lastFix;
+    if (prevFix && Engine.haversine(prevFix, pos) >= 8) {
+      if (heading == null) heading = bearingDeg(prevFix, pos);
+      state.lastFix = { lat: pos.lat, lng: pos.lng };
+    } else if (!prevFix) {
+      state.lastFix = { lat: pos.lat, lng: pos.lng };
+    }
+    if (!state.nav && heading != null) setLocHeading(heading);
+
     const near = nearestNode(pos);
     const accText = pos.accuracy && pos.accuracy > 5
       ? `精度 ±${Math.round(pos.accuracy)} 米`
@@ -379,6 +399,18 @@
     return nav.pts[nav.pts.length - 1];
   }
 
+  /* 转向图标：与高德一致，用动作图标而不是随航向旋转的箭头 */
+  function turnGlyph(text) {
+    if (!text) return '↑';
+    if (/到达|终点/.test(text)) return '✓';
+    if (/掉头|回转/.test(text)) return '↺';
+    if (/左前方|稍向左/.test(text)) return '↖';
+    if (/右前方|稍向右/.test(text)) return '↗';
+    if (/左转|向左/.test(text)) return '↰';
+    if (/右转|向右/.test(text)) return '↱';
+    return '↑';
+  }
+
   function updateHud() {
     const nav = state.nav;
     if (!nav) return;
@@ -386,19 +418,61 @@
     if (nav.arrived) {
       $('#navMain').textContent = `已到达${state.end.name}`;
       $('#navSub').textContent = `全程 ${Math.round(nav.total)} 米`;
+      $('#navRemain').textContent = '已到达';
+      $('#navEta').textContent = '导航结束';
       $('#navArrow').textContent = '✓';
-      $('#navArrow').style.transform = 'none';
       return;
     }
-    $('#navMain').textContent = nav.idx < nav.instr.length
-      ? nav.instr[nav.idx].text
-      : `前往${state.end.name}`;
-    const rem = nav.idx < nav.instr.length ? nav.bounds[nav.idx] - nav.along : 0;
-    $('#navSub').textContent =
-      `距下一路口 ${Math.round(Math.max(0, rem))} 米 · 剩余 ${Math.round(nav.total - nav.along)} 米`;
-    const deg = bearingDeg(pointAt(nav.along), pointAt(Math.min(nav.along + 12, nav.total)));
-    $('#navArrow').textContent = '↑';
-    $('#navArrow').style.transform = `rotate(${deg}deg)`;
+    const txt = nav.idx < nav.instr.length ? nav.instr[nav.idx].text : `前往${state.end.name}`;
+    $('#navMain').textContent = txt;
+    const rem = nav.idx < nav.instr.length ? Math.max(0, nav.bounds[nav.idx] - nav.along) : 0;
+    $('#navSub').textContent = rem > 0 ? `距下一路口 ${Math.round(rem)} 米` : '沿路线继续前行';
+
+    // 剩余距离 / 时间 / 预计到达，按当前路段平均速度推算
+    const left = Math.max(0, nav.total - nav.along);
+    const speed = nav.r.minutes > 0 ? nav.r.meters / nav.r.minutes : 75;
+    const mins = Math.max(0, Math.round(left / speed));
+    const eta = new Date(Date.now() + mins * 60000);
+    const hh = String(eta.getHours()).padStart(2, '0');
+    const mm = String(eta.getMinutes()).padStart(2, '0');
+    $('#navRemain').textContent =
+      `剩余 ${left >= 1000 ? (left / 1000).toFixed(1) + ' 公里' : Math.round(left) + ' 米'} · 约 ${mins} 分钟`;
+    $('#navEta').textContent = `${hh}:${mm} 到达`;
+    $('#navArrow').textContent = turnGlyph(txt);
+  }
+
+  // 导航期间替代下边栏的信息条：起点 → 终点 · 方式 · 距离 · 用时
+  function renderNavSummary() {
+    const r = state.route;
+    if (!r || !state.end) return;
+    const from = state.start ? state.start.name : '起点';
+    const dist = r.meters >= 1000
+      ? (r.meters / 1000).toFixed(1) + ' 公里'
+      : Math.round(r.meters) + ' 米';
+    const mins = Math.max(1, Math.round(r.minutes));
+    $('#navSummaryText').textContent =
+      `${from} → ${state.end.name} · ${MODE_CN[state.mode] || ''} ${dist} · 约 ${mins} 分钟`;
+  }
+
+  /* 已走路段：实时把走过的部分画成灰色，剩余路线保持高亮，接近高德的导航观感 */
+  let traveledLine = null, traveledAt = -1;
+
+  function updateTraveled(force) {
+    const nav = state.nav;
+    if (!nav || !traveledLine) return;
+    if (!force && nav.along - traveledAt < 12) return;
+    traveledAt = nav.along;
+    const ll = [];
+    for (let i = 0; i < nav.pts.length; i++) {
+      if (nav.cum[i] <= nav.along) {
+        ll.push(gcj(nav.pts[i].lat, nav.pts[i].lng));
+      } else {
+        const p = pointAt(nav.along);
+        ll.push(gcj(p.lat, p.lng));
+        break;
+      }
+    }
+    traveledLine.setLatLngs(ll.length > 1 ? ll : []);
   }
 
   function advance(along, lateral) {
@@ -453,6 +527,9 @@
       stopNavHeartbeat();
     }
     updateHud();
+    updateTraveled();
+    // 导航中箭头对齐前方路线方向
+    setLocHeading(bearingDeg(pointAt(nav.along), pointAt(Math.min(nav.along + 12, nav.total))));
     if (state.follow) {
       const c = followPoint();
       if (c) navPan(gcj(c.lat, c.lng));
@@ -563,25 +640,47 @@
     return map.unproject(p.subtract([0, dy]), zoom);
   }
 
+  let panRaf = 0, panTarget = null;
+
+  function cancelPan() {
+    if (panRaf) cancelAnimationFrame(panRaf);
+    panRaf = 0;
+    panTarget = null;
+  }
+
   // 开始导航 / 继续导航：恢复到固定导航级与偏下视角
   function navFocus(latlng, animate) {
+    cancelPan();
     const center = navCenter(latlng, NAV_ZOOM);
     map.setView(center, NAV_ZOOM, animate ? { animate: true, duration: 0.4 } : undefined);
   }
 
-  // 导航途中持续跟随：只平移，保留用户当前的缩放级
+  // 导航途中持续跟随：逐帧缓动到目标中心，像高德一样平滑，而不是每次定位硬跳
   function navPan(latlng) {
-    const center = navCenter(latlng, map.getZoom());
-    map.panTo(center, { animate: true, duration: 0.5, easeLinearity: 0.4 });
+    panTarget = navCenter(latlng, map.getZoom());
+    if (panRaf) return;
+    const step = () => {
+      if (!panTarget || !state.follow || !state.nav) { panRaf = 0; return; }
+      const zoom = map.getZoom();
+      const cp = map.project(map.getCenter(), zoom);
+      const tp = map.project(panTarget, zoom);
+      const dx = tp.x - cp.x, dy = tp.y - cp.y;
+      if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) { panRaf = 0; return; }
+      map.panTo(map.unproject([cp.x + dx * 0.22, cp.y + dy * 0.22], zoom), { animate: false });
+      panRaf = requestAnimationFrame(step);
+    };
+    panRaf = requestAnimationFrame(step);
   }
 
   /* 导航跟随：开始导航时吸附起点并持续跟随定位；拖动地图后暂停，可点「继续导航」恢复 */
   function setFollow(on) {
     state.follow = !!on;
+    if (!state.follow) cancelPan();
     if (state.follow && state.nav) {
       const c = followPoint();
       if (c) navFocus(gcj(c.lat, c.lng), true);   // 恢复同一导航视角
     }
+    if (!state.follow) cancelPan();
     const btn = $('#navFollow');
     if (btn) btn.hidden = !(state.nav && !state.follow);
   }
@@ -627,8 +726,11 @@
     };
     offCount = 0;
     $('#navHud').hidden = false;
-    $('#btnNavStart').textContent = '结束语音导航';
-    document.body.classList.add('sheet-min');   // 小屏自动收起面板，露出地图
+    // 导航期间完全收起下边栏，改为底部「起点 → 终点」提示，结束导航后展开
+    document.body.classList.remove('sheet-min');
+    document.body.classList.add('nav-on');
+    renderNavSummary();
+    $('#navSummary').hidden = false;
     updateHud();
     keepAwake(true);
     keepAliveAudio(true);
@@ -639,6 +741,15 @@
     if ($('#navFollow')) $('#navFollow').hidden = true;
     const c0 = (state.start && state.start.id === 'me' && state.myPos) ? state.myPos : pts[0];
     navFocus(gcj(c0.lat, c0.lng), true);
+
+    // 已走路段图层（灰色覆盖）
+    if (traveledLine) { map.removeLayer(traveledLine); traveledLine = null; }
+    traveledLine = L.polyline([], {
+      pane: 'routePane', color: '#96a69c', weight: 8, opacity: 0.95,
+      lineCap: 'round', lineJoin: 'round', interactive: false
+    }).addTo(map);
+    traveledAt = -1;
+    updateTraveled(true);
 
     if (!resume && window.innerWidth <= 900) {
       toast('已开启后台保活：切到后台也能继续播报，尽量别关闭页面');
@@ -679,9 +790,12 @@
     if (!state.nav) return;
     state.nav = null;
     state.follow = false;
+    cancelPan();
+    if (traveledLine) { map.removeLayer(traveledLine); traveledLine = null; traveledAt = -1; }
+    document.body.classList.remove('nav-on');
+    if ($('#navSummary')) $('#navSummary').hidden = true;
     $('#navHud').hidden = true;
     if ($('#navFollow')) $('#navFollow').hidden = true;
-    $('#btnNavStart').textContent = '开始语音导航';
     if (!silent) speak('已结束导航', { cancel: true });
   }
 
@@ -1480,7 +1594,11 @@
       refreshMarkerState();
       runRoute();
     };
-    $('#goBtn').onclick = runRoute;
+    // 「开始导航」= 规划 + 直接进入语音导航
+    $('#goBtn').onclick = async () => {
+      await runRoute();
+      if (state.route && state.route.ok && !state.nav) startNav(false);
+    };
 
     $('#modeTabs').querySelectorAll('.mode-tab').forEach(b => {
       b.onclick = () => {
@@ -1507,7 +1625,6 @@
       }
     };
     $('#useMyLoc').onclick = useMyLocationAsStart;
-    $('#btnNavStart').onclick = () => startNav(false);
     $('#navFollow').onclick = () => setFollow(true);
     $('#navExit').onclick = () => stopNav();
     $('#navSim').onclick = toggleSim;
